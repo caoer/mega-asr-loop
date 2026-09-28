@@ -1,0 +1,5 @@
+# One term per line, the words the recognizer should expect; megavoice sends the first 50.
+Nimbus
+Orbitly
+Quillbase
+陈亚力

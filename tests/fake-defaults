@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""A stand-in for macOS `defaults` on one domain, kept in the JSON file $FAKE_DEFAULTS_FILE: export (as a plist),
+write KEY -string V | -data HEX, delete KEY. The real prefs are never touched."""
+import json
+import os
+import plistlib
+import sys
+
+path = os.environ["FAKE_DEFAULTS_FILE"]
+prefs = json.load(open(path)) if os.path.exists(path) else {}
+cmd, _domain, *rest = sys.argv[1:]
+if cmd == "export":
+    sys.stdout.buffer.write(plistlib.dumps({k: bytes.fromhex(v["data"]) if isinstance(v, dict) else v
+                                            for k, v in prefs.items()}))
+elif cmd == "write":
+    key, kind, val = rest
+    prefs[key] = {"data": val} if kind == "-data" else val
+elif cmd == "delete":
+    prefs.pop(rest[0], None)
+json.dump(prefs, open(path, "w"), sort_keys=True)

@@ -1,0 +1,8 @@
+{"type":"assistant","uuid":"a0","timestamp":"2026-03-01T01:10:00.000Z","isSidechain":false,"message":{"role":"assistant","content":[{"type":"text","text":"The deploy script lives in ops/deploy.sh."}]}}
+{"type":"user","uuid":"u1","parentUuid":"a0","timestamp":"2026-03-01T01:15:20.000Z","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":"把 Nimbus 的部署脚本改一下"}}
+{"type":"user","uuid":"u1m","parentUuid":"u1","timestamp":"2026-03-01T01:15:21.000Z","isSidechain":false,"isMeta":true,"message":{"role":"user","content":"把 Nimbus 的部署脚本改一下"}}
+{"type":"user","uuid":"u1t","parentUuid":"u1","timestamp":"2026-03-01T01:15:25.000Z","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"把 Nimbus 的部署脚本改一下"}]}}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-03-01T01:30:30.000Z","content":"请把 orbitly 的日志级别调成 debug。"}
+{"type":"assistant","uuid":"a2","timestamp":"2026-03-02T02:10:00.000Z","isSidechain":false,"message":{"role":"assistant","content":[{"type":"text","text":"Want me to book the room for the Acme sync?"}]}}
+{"type":"user","uuid":"u3s","parentUuid":"a2","timestamp":"2026-03-02T02:15:40.000Z","isSidechain":true,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":"明天下午三点和 Acme 的团队开会讨论 Q3 roadmap"}}
+{"type":"user","uuid":"u3","parentUuid":"a2","timestamp":"2026-03-02T02:16:05.000Z","isSidechain":false,"promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":"明天下午三点和 Acme 团队开会，讨论 Q3 roadmap。"}}

@@ -1,0 +1,56 @@
+{"text": "orbit lee 的延迟很低", "want": "Orbitly 的延迟很低"}
+{"text": "Orbit Lee is fast", "want": "Orbitly is fast"}
+{"text": "ORBIT LEE", "want": "Orbitly"}
+{"text": "xorbit lee", "want": "xorbit lee"}
+{"text": "orbit leex", "want": "orbit leex"}
+{"text": "orbit lee_2", "want": "orbit lee_2"}
+{"text": "用orbit lee的", "want": "用Orbitly的"}
+{"text": "nimble us pro 发布了", "want": "Nimbus Pro 发布了"}
+{"text": "nimble us", "want": "Nimbus"}
+{"text": "Nimble Us", "want": "Nimbus"}
+{"text": "the nimble usher", "want": "the nimble usher"}
+{"text": "QUASAR ready", "want": "Quasar ready"}
+{"text": "quasar ready", "want": "quasar ready"}
+{"text": "Quasar", "want": "Quasar"}
+{"text": "the feather is wrong", "want": "the feather is wrong"}
+{"text": "这个feather很好", "want": "这个Zephyr很好"}
+{"text": "feather 很好", "want": "Zephyr 很好"}
+{"text": "很好 feather", "want": "很好 Zephyr"}
+{"text": "feather", "want": "feather"}
+{"text": "你好　feather", "want": "你好　Zephyr"}
+{"text": "feather 你好", "want": "Zephyr 你好"}
+{"text": "我们的 fair agent 上线", "want": "我们的 Zephyr agent 上线"}
+{"text": "fair agent works", "want": "fair agent works"}
+{"text": "陈雅丽说", "want": "陈亚力说"}
+{"text": "陈雅丽", "want": "陈亚力"}
+{"text": "k nine board", "want": "K9 board"}
+{"text": "the k nine", "want": "the K9"}
+{"text": "canine", "want": "canine"}
+{"text": "k nineteen", "want": "k nineteen"}
+{"text": "v2 版本", "want": "V2 版本"}
+{"text": "v22", "want": "v22"}
+{"text": "av2", "want": "av2"}
+{"text": "v2的", "want": "V2的"}
+{"text": "用v2", "want": "用V2"}
+{"text": "Quill Base", "want": "QuillBase"}
+{"text": "quill base", "want": "Quillbase"}
+{"text": "QUILL BASE", "want": "Quillbase"}
+{"text": "Quill base", "want": "Quillbase"}
+{"text": "c++ code", "want": "C++ code"}
+{"text": "c++20", "want": "C++20"}
+{"text": "xc++", "want": "xc++"}
+{"text": ".net core", "want": ".NET core"}
+{"text": "dotnet", "want": "dotnet"}
+{"text": "a.net", "want": "a.NET"}
+{"text": "it's fine", "want": "it is fine"}
+{"text": "It's fine", "want": "it is fine"}
+{"text": "its", "want": "its"}
+{"text": "lumen s 很亮", "want": "Lumens 很亮"}
+{"text": "lumen show", "want": "lumen show"}
+{"text": "mishearing here", "want": "intended here"}
+{"text": "Mishearing", "want": "intended"}
+{"text": "", "want": ""}
+{"text": "   ", "want": "   "}
+{"text": "orbit lee orbit lee", "want": "Orbitly Orbitly"}
+{"text": "orbit\tlee", "want": "orbit\tlee"}
+{"text": "zh:feather", "want": "zh:feather"}

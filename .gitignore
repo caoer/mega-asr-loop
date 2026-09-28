@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+result
+
+# Private data never enters the repo: audio, JSONL and TSV only as fixtures and examples.
+*.wav
+*.jsonl
+*.tsv
+!/tests/fixtures/**
+!/examples/**

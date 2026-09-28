@@ -1,0 +1,79 @@
+# A worked gate, for the fictional user of examples/config.toml (Alex Chen, 陈亚力): what `predict new` writes for
+# a megavoice FunASR engine, with the two public sets added once `examples/public-demo.sh` fetched them. It is sealed
+# with prediction.md by `mega-asr-loop predict seal <run>` and fixed from then on. docs/predict.md has the grammar.
+
+[gate]
+engine = "funasr"          # base and candidate decode through this engine
+tier = "reviewed"          # the weakest reference tier scored
+mode = "folded"            # disfluency folding + numeral normalization (decision 21); verbatim is beside it
+field = "text"             # the delivered text, after the engine's corrections
+terms = "~/.config/megavoice/vocabulary.tsv"   # named terms, first column
+ordinary = ["deploy", "review"]                # terms that are ordinary words: `names` leaves them out
+labels = ""                # the tune's training labels (an export dir), for the convention check
+resamples = 10000          # paired bootstrap draws for each CI
+
+[decode]                   # the engine's decode path when the gate was written; seal refuses if it moved
+model = "qwen3-0.6b-q8_0.gguf"
+cloud = false
+hotwords = true
+whole_window = true
+applies_corrections = true
+whole_max_s = 60.0
+
+[[set]]
+name = "aishell1"
+ids = "~/.local/share/mega-asr-loop/default/sets/aishell1.txt"
+
+[[set]]
+name = "librispeech"
+ids = "~/.local/share/mega-asr-loop/default/sets/librispeech.txt"
+
+[[item]]
+name = "term hit rate"
+measure = "terms"
+min_delta = 5.0            # candidate >= base + 5 pt
+
+[[item]]
+name = "overall error rate"
+measure = "rate"
+max_delta = 0.0            # candidate <= base
+
+[[item]]
+name = "content-token deletions"
+measure = "content_deletions"
+max_ratio = 1.1            # candidate <= base x 1.1
+
+[[item]]
+name = "zh error rate"
+measure = "rate@zh"
+max_delta = 0.5
+
+[[item]]
+name = "en error rate"
+measure = "rate@en"
+max_delta = 0.5
+
+[[item]]
+name = "mixed error rate"
+measure = "rate@mixed"
+max_delta = 0.5
+
+[[item]]
+name = "AISHELL-1"
+measure = "rate@aishell1"
+max_delta = 0.5
+
+[[item]]
+name = "LibriSpeech test-clean"
+measure = "rate@librispeech"
+max_delta = 0.5
+
+[[item]]
+name = "latency p50"
+measure = "latency_p50"
+max_ratio = 1.1
+
+[[item]]
+name = "latency p90"
+measure = "latency_p90"
+max_ratio = 1.1

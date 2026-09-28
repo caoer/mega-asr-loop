@@ -1,0 +1,73 @@
+{
+ "takes": 10,
+ "exact_normalized": 4,
+ "exact_verbatim": 1,
+ "distance": 8,
+ "ref_tokens": 123,
+ "distance_macro": 0.062484,
+ "spans": 7,
+ "marks_annotator": 3,
+ "marks_reviewer": 0,
+ "per_take": {
+  "mv:20260302-091500": [
+   true,
+   true,
+   0,
+   10
+  ],
+  "mv:20260302-093010": [
+   false,
+   false,
+   1,
+   14
+  ],
+  "mv:20260302-101200": [
+   false,
+   false,
+   1,
+   11
+  ],
+  "mv:20260302-104455": [
+   true,
+   false,
+   0,
+   8
+  ],
+  "mv:20260302-110730": [
+   true,
+   false,
+   0,
+   16
+  ],
+  "mv:20260302-113315": [
+   false,
+   false,
+   2,
+   15
+  ],
+  "mv:20260302-140002": [
+   false,
+   false,
+   1,
+   16
+  ],
+  "mv:20260303-090510": [
+   true,
+   false,
+   0,
+   11
+  ],
+  "mv:20260303-092245": [
+   false,
+   false,
+   1,
+   10
+  ],
+  "mv:20260303-101818": [
+   false,
+   false,
+   2,
+   12
+  ]
+ }
+}

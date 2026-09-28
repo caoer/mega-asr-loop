@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""A stand-in for megavoice: `[--config F] [--set k=v]... config show | replay [-data D] [-out O] WAV...`.
+
+`config show` prints the effective settings as TOML (defaults, then the file, then the sets), as megavoice does.
+`replay` writes each WAV as a take in D (`<ts>.wav`, `.txt`, `.raw.txt`), logs megavoice's lines to stderr
+(`session: recording <ts>; target locked: replay <name>`), writes O/<name>.txt and prints megavoice's stdout rows.
+The text is `<engine>:<first 8 hex of the WAV's sha256>`, the raw text `raw <engine>:<...>`, so a test can tell
+which take got which answer. $FAKE_MEGAVOICE_LOG, when set, gets one JSON line per call; $FAKE_MEGAVOICE_FAIL_AFTER=N
+makes replay exit 1 after N takes.
+"""
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tomllib
+
+DEFAULTS = {"asr": {"engine": "funasr", "funasr": {"root": "/opt/funasr", "llm": "", "mode": "resident"},
+                    "doubao": {"two_pass": True, "ddc": True, "hotwords": True}},
+            "take": {"whole_max": "1m0s", "chunk_pause": "700ms"},
+            "compare": {"on": False}}
+
+
+def value(s):
+    if s in ("true", "false"):
+        return s == "true"
+    for f in (int, float):
+        try:
+            return f(s)
+        except ValueError:
+            pass
+    return s.strip('"')
+
+
+def put(d, key, v):
+    *head, leaf = key.split(".")
+    for h in head:
+        d = d.setdefault(h, {})
+    d[leaf] = v
+
+
+def merge(a, b):
+    for k, v in b.items():
+        if isinstance(v, dict) and isinstance(a.get(k), dict):
+            merge(a[k], v)
+        else:
+            a[k] = v
+
+
+def toml(d, path=()):
+    lines = []
+    for k, v in d.items():
+        if not isinstance(v, dict):
+            lines.append(f"{k} = {json.dumps(v)}  # {'flag' if (*path, k) in SETS else 'default'}")
+    for k, v in d.items():
+        if isinstance(v, dict):
+            lines.append(f"\n[{'.'.join((*path, k))}]")
+            lines += toml(v, (*path, k))
+    return lines
+
+
+def log(entry):
+    p = os.environ.get("FAKE_MEGAVOICE_LOG")
+    if p:
+        with open(p, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+
+args = sys.argv[1:]
+conf_file, sets = None, []
+while args and args[0].startswith("--"):
+    flag = args.pop(0)
+    if flag == "--config":
+        conf_file = args.pop(0)
+    elif flag == "--set":
+        sets.append(args.pop(0))
+eff = json.loads(json.dumps(DEFAULTS))
+if conf_file:
+    with open(conf_file, "rb") as f:
+        merge(eff, tomllib.load(f))
+SETS = set()
+for s in sets:
+    k, v = s.split("=", 1)
+    put(eff, k, value(v))
+    SETS.add(tuple(k.split(".")))
+cmd, rest = args[0], args[1:]
+call = {"pid": os.getpid(), "cmd": cmd, "config": conf_file, "sets": sets,
+        "xdg": os.environ.get("XDG_CONFIG_HOME"), "megavoice_config_env": os.environ.get("MEGAVOICE_CONFIG")}
+
+if cmd == "config" and rest == ["show"]:
+    log(call)
+    print(f"# megavoice effective config; file: {conf_file or 'none'}\n# each value's source: default | file | flag")
+    print("\n".join(toml(eff)))
+    sys.exit(0)
+
+if cmd != "replay":
+    sys.exit(f"fake-megavoice: {cmd} is not faked")
+data = out = None
+wavs = []
+while rest:
+    a = rest.pop(0)
+    if a == "-data":
+        data = rest.pop(0)
+    elif a == "-out":
+        out = rest.pop(0)
+    else:
+        wavs.append(a)
+call.update(data=data, out=out, wavs=[os.path.basename(w) for w in wavs])
+log(call)
+os.makedirs(data, exist_ok=True)
+if out:
+    os.makedirs(out, exist_ok=True)
+engine = eff["asr"]["engine"]
+fail_after = int(os.environ.get("FAKE_MEGAVOICE_FAIL_AFTER") or -1)
+print("take\taudio_s\tstop_to_text_s\tload\ttext", flush=True)
+for i, w in enumerate(wavs):
+    if i == fail_after:
+        print("2026/01/01 00:00:00.000000 replay: killed", file=sys.stderr, flush=True)
+        sys.exit(1)
+    name = os.path.basename(w)[:-4]
+    ts = f"20000101-00{i // 60:02d}{i % 60:02d}"
+    now = datetime.datetime.now().strftime("%Y/%m/%d %H:%M:%S.%f")
+    print(f"{now} session: recording {ts}; target locked: replay {name}", file=sys.stderr, flush=True)
+    shutil.copyfile(w, os.path.join(data, ts + ".wav"))
+    sha8 = hashlib.sha256(open(w, "rb").read()).hexdigest()[:8]
+    text, raw = f"{engine}:{sha8}", f"raw {engine}:{sha8}"
+    with open(os.path.join(data, ts + ".raw.txt"), "w") as f:
+        f.write(raw + "\n")
+    with open(os.path.join(data, ts + ".txt"), "w") as f:
+        f.write(text + "\n")
+    if out:
+        with open(os.path.join(out, name + ".txt"), "w") as f:
+            f.write(text + "\n")
+    print(f"{name}\t{os.path.getsize(w) / 32000:.1f}\t0.35\t1.20\t{text}", flush=True)

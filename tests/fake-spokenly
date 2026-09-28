@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""A stand-in for Spokenly's bundled CLI: `transcribe WAV --format json` answers with the model the (fake) prefs
+name, as the app does. $FAKE_SPOKENLY_REWRITE=a:b makes the app run b when the pref says a. Logs to $FAKE_SPOKENLY_LOG."""
+import json
+import os
+import sys
+
+prefs = json.load(open(os.environ["FAKE_DEFAULTS_FILE"])) if os.path.exists(os.environ["FAKE_DEFAULTS_FILE"]) else {}
+raw = prefs.get("fileTranscriptionVoiceModelID")
+model = json.loads(bytes.fromhex(raw["data"])) if isinstance(raw, dict) else "whisper-v3"
+a, _, b = os.environ.get("FAKE_SPOKENLY_REWRITE", "").partition(":")
+if a and model == a:
+    model = b
+with open(os.environ["FAKE_SPOKENLY_LOG"], "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "model": model}) + "\n")
+wav = os.path.basename(sys.argv[2])
+print(json.dumps({"modelId": model, "segments": [{"text": f"spokenly {model}"}, {"text": wav}]}))

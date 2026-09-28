@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""A stand-in for `llama-funasr-cli --serve`: the resident protocol with canned answers.
+
+`[ready]` on stderr at start; then per stdin line `wav<TAB>hotwords[<TAB>whole]`: a reply line on stdout, a
+`[stage]` line and `[done]` on stderr. The reply is `[breath] fake <first 8 hex of the WAV's sha256>` plus ` whole`
+for a whole-window request and ` hw=<hotwords>` when hotwords came; a JSON file at $FAKE_ENGINE_TEXTS maps a sha256
+prefix or a WAV basename to a canned reply instead, and `<model basename>/<WAV basename>` to a reply for one LLM file
+only (so a candidate GGUF can answer differently). A missing WAV gets an empty reply and no [stage].
+$FAKE_ENGINE_LOG, when set, gets the argv and every request; $FAKE_ENGINE_DIE_AFTER=N exits after N requests;
+$FAKE_ENGINE_SLEEP, a JSON object {model basename: seconds}, delays each reply of that model.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+
+
+def log(entry):
+    p = os.environ.get("FAKE_ENGINE_LOG")
+    if p:
+        with open(p, "a") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+log({"argv": sys.argv[1:], "pid": os.getpid()})
+texts = {}
+if os.environ.get("FAKE_ENGINE_TEXTS"):
+    with open(os.environ["FAKE_ENGINE_TEXTS"]) as f:
+        texts = json.load(f)
+die_after = int(os.environ.get("FAKE_ENGINE_DIE_AFTER") or -1)
+argv = sys.argv[1:]
+model = os.path.basename(argv[argv.index("-m") + 1]) if "-m" in argv else ""
+sleep = json.loads(os.environ.get("FAKE_ENGINE_SLEEP") or "{}").get(model, 0)
+print("[enc] CPU", file=sys.stderr, flush=True)
+print("[ready] models loaded", file=sys.stderr, flush=True)
+n = 0
+for line in sys.stdin:
+    if n == die_after:
+        sys.exit(3)
+    n += 1
+    parts = line.rstrip("\n").split("\t")
+    wav, hw, whole = parts[0], parts[1] if len(parts) > 1 else "", len(parts) > 2 and parts[2] == "whole"
+    log({"wav": os.path.basename(wav), "hotwords": hw, "whole": whole, "pid": os.getpid()})
+    if not os.path.isfile(wav):
+        print(f"error: cannot read {wav}", file=sys.stderr, flush=True)
+        print("", flush=True)
+        print("[done]", file=sys.stderr, flush=True)
+        continue
+    sha = hashlib.sha256(open(wav, "rb").read()).hexdigest()
+    reply = texts.get(f"{model}/{os.path.basename(wav)}")
+    if reply is None:
+        reply = next((v for k, v in texts.items() if sha.startswith(k) or os.path.basename(wav) == k), None)
+    if reply is None:
+        reply = f"[breath] fake {sha[:8]}" + (" whole" if whole else "") + (f" hw={hw}" if hw else "")
+    if sleep:
+        time.sleep(sleep)
+    print("[stage] decode 0.10 s", file=sys.stderr, flush=True)
+    print(reply, flush=True)
+    print("[done]", file=sys.stderr, flush=True)

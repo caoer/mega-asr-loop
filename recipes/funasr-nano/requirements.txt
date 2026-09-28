@@ -1,0 +1,13 @@
+# Training and export environment (train/setup.sh installs it; torch comes from
+# the CPU or CUDA wheel index setup.sh picks). gguf is installed from the pinned
+# llama.cpp checkout, so the converter and its library match.
+torch==2.9.1
+torchaudio==2.9.1
+funasr==1.4.16
+transformers==5.17.0
+tokenizers==0.23.2
+safetensors==0.8.0
+huggingface-hub==1.33.0
+numpy==2.4.6
+sentencepiece==0.2.2
+pyyaml==6.0.3

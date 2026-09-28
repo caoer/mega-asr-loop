@@ -1,0 +1,12 @@
+2026/03/01 09:00:02.123456 serve: asr funasr resident (llm /opt/funasr/models/qwen3-0.6b-q8_0.gguf, gpu 0, enc f16, vad on, threads 8), takes up to 1m0s decoded whole, longer ones in chunks at 700ms pauses, 30s max; takes stop after 5m0s
+2026/03/01 09:15:00.000100 session: recording 20260301-091500 from Studio Mic Pro; target locked: Terminal
+2026/03/01 09:15:04.500000 session: stop 20260301-091500 (tap)
+2026/03/01 09:15:05.100000 session: delivered to Terminal
+2026/03/01 09:29:00.000000 serve: asr doubao (wss://asr.example.com/api, two-pass true, ddc true, hotwords true); funasr stands in when a take's stream fails
+2026/03/01 09:29:00.100000 serve: asr funasr resident (llm /opt/funasr/models/qwen3-0.6b-q8_0.gguf, gpu 0, enc f16, vad on, threads 8), takes up to 1m0s decoded whole, longer ones in chunks at 700ms pauses, 30s max; takes stop after 5m0s
+2026/03/01 09:30:00.000200 session: recording 20260301-093000 from ssh mic alex@studio-box; target locked: Claude Code
+not a log line
+2026/03/02 10:00:00.000000 serve: asr funasr resident (llm /opt/funasr/finetune/run3/lora-run3.gguf, gpu 0, enc f16, vad on, threads 8), takes up to 1m0s decoded whole, longer ones in chunks at 700ms pauses, 30s max; takes stop after 5m0s
+2026/03/02 10:15:00.100000 session: recording 20260302-101500 from remote mic meeting-room; target locked: Slack
+2026/03/02 11:00:00.200000 session: recording 20260302-110000; target locked: Notes
+2026/03/02 11:00:01.000000 session: cancelled 20260302-110000

@@ -1,0 +1,10 @@
+{"id": "mv:20260302-091500", "split": "dev", "lang": "mixed", "a": "呃，我们把 Zephyr 的 build 再跑一遍。", "b": "呃，我们把 Zephyr 的 build 再跑一遍。"}
+{"id": "mv:20260302-093010", "split": "dev", "lang": "zh", "a": "嗯，今天下午三点开会，你帮我记一下。", "b": "今天下午3点开会，你帮我记一下吧。"}
+{"id": "mv:20260302-101200", "split": "dev", "lang": "mixed", "a": "这个 Quillbase 的索引[?建得|建的]挺快的。", "b": "这个 Quillbase 的索引建的挺快的。"}
+{"id": "mv:20260302-104455", "split": "dev", "lang": "en", "a": "So, uh, can we ship the Lumen dashboard today?", "b": "So can we ship the Lumen dashboard today?"}
+{"id": "mv:20260302-110730", "split": "dev", "lang": "mixed", "a": "陈亚力说他那边的 [?Zephyr|zephyr] 已经升级到 5.1 了。", "b": "陈亚力说她那边的 Zephyr 已经升级到 5.1 了。"}
+{"id": "mv:20260302-113315", "split": "dev", "lang": "mixed", "a": "然后你再看一下 Quillbase 的 log，就是那个 error。", "b": "然后你再看一下 quill base 的 log，就是那个 error。"}
+{"id": "mv:20260302-140002", "split": "dev", "lang": "zh", "a": "我觉得这个方案可以，但是要先测一下。", "b": "我觉得这个方案可以，但是呢要先测一下。"}
+{"id": "mv:20260303-090510", "split": "heldout", "lang": "mixed", "a": "把 Lumen 的 3 个 worker 都重启一下。", "b": "把 Lumen 的三个 worker 都重启一下。"}
+{"id": "mv:20260303-092245", "split": "heldout", "lang": "en", "a": "Open the Zephyr settings and turn off the [?beta|better] flag.", "b": "Open the Zephyr settings and turn off the better flag."}
+{"id": "mv:20260303-101818", "split": "heldout", "lang": "mixed", "a": "嗯嗯，好的，那我们就按 Alex Chen 说的来。", "b": "好的，那我们就按照 Alex Chen 说的来做。"}

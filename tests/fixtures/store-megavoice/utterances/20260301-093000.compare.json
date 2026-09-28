@@ -1,0 +1,1 @@
+{"id":"20260301-093000","wav":"utterances/20260301-093000.wav","dur_s":3.5,"stopped":"2026-03-01T09:30:03.5+08:00","primary":"doubao","delivered_by":"doubao","engines":{"doubao":{"text":"请把 orbitly 的日志级别调成 debug。","raw":"请把orbitly的日志级别调成debug。","latency_ms":420},"funasr":{"text":"请把 orbit lee 的日志级别调成 debug","raw":"请把 orbit lee 的日志级别调成 debug","latency_ms":910}}}

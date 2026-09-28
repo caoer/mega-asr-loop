@@ -1,0 +1,98 @@
+# An example mega-asr-loop profile, for a fictional user (Alex Chen, 陈亚力).
+# Copy it to ~/.config/mega-asr-loop/config.toml (or pass --config), keep the tables you use, then run
+# `mega-asr-loop config check`. Unknown keys are refused, so a typo fails loudly.
+
+[profile]
+data = "~/.local/share/mega-asr-loop/default"   # every private file lives under it; mode 700
+
+[speaker]
+description = "one speaker, Mandarin with English technical terms"   # for annotator packets; no name needed
+
+# Sources: where recordings come from. Declare the ones you have.
+[[source]]
+kind = "megavoice"
+store = "~/.local/share/megavoice/utterances"
+log = "~/Library/Logs/megavoice.log"            # target app and engine per take; optional
+labels = ""                                      # the compare panel's labels; "" reads labels.jsonl beside the store
+transcripts = []                                 # agent transcripts for the conversation link; optional
+
+[[source]]
+kind = "spokenly"
+history = "~/Library/Application Support/Spokenly/History"
+
+# Optional, on any source: the device you recall recording on, where the files record none. A hint, never a
+# record; the first one that holds lands on the take (docs/record.md § Device).
+[[source.device_hint]]
+hint = "Gaming Headset"
+class = "close-talk"
+rule = "snr_db >= 30"             # over the take's measured quality
+
+[[source.device_hint]]
+hint = "Kitchen Tablet"           # its class comes from [devices]
+from = "2026-01-10"               # an inclusive day range; both ends optional
+to = "2026-02-20"
+
+[[source]]
+kind = "folder"
+path = "~/recordings"   # <name>.wav with an optional <name>.txt; a YYYYMMDD name prefix is the day
+text = true
+
+# The class of each device: close-talk, far-field or unknown, keyed by the name the inventory's Device table
+# shows for a recorded device, or by a hint's text.
+[devices]
+"Collar Mic" = "close-talk"
+"hw:Ceiling" = "far-field"
+"Kitchen Tablet" = "far-field"
+
+# Engines: each [engine.<name>] is one decoder. A cloud engine needs cloud = true, and a batch larger than
+# ceiling_hours asks for --yes.
+[engine.funasr]
+kind = "megavoice"      # decodes exactly as the app does, through `megavoice replay`
+engine = "funasr"
+parallel = 4            # replay processes, each with its own data dir; a batch takes about audio length / 4
+
+[engine.doubao]
+kind = "megavoice"
+engine = "doubao"
+cloud = true
+ceiling_hours = 1.0
+
+[engine.whisper]
+kind = "whisper-cpp"
+bin = "whisper-server"
+model = "~/models/ggml-large-v3-turbo.bin"
+
+# Your vocabulary files (they stay where they are; the loop reads them and never writes them).
+[vocabulary]
+hotwords = "~/.config/megavoice/hotwords.txt"
+corrections = "~/.config/megavoice/corrections.tsv"
+terms = "~/.config/megavoice/vocabulary.tsv"
+
+[select]        # the exclusion rule on engine disagreement
+tau = 0.25
+snr_floor_db = 5
+srmr_floor = 1.0
+engines = []    # the engines whose outputs vote; [] = every engine a take has
+
+[split]         # changing a rule constant means a new salt, and a new corpus
+salt = "v1"
+heldout = 0.30
+# salt_spokenly = "v1"   # per source kind (megavoice, spokenly, folder): salt_<kind> / heldout_<kind>
+
+[annotator]     # optional: a command that reads a packet on stdin and writes JSONL on stdout
+command = ""
+
+[calibrate]     # the reference sample (docs/calibration.md)
+dev = 100              # takes drawn from dev, and from held-out
+heldout = 50
+floor = 0.10           # every language gets at least this share of its split's draw
+seed = "calib-v1"
+batch = 30             # takes per annotator packet
+review_dev = 30        # the blind reviewer's subset
+review_heldout = 10
+force = []             # take ids always drawn, e.g. your own labelled takes
+context_chars = 1200   # the tail of the conversation turn a take answered, shown in its packet
+
+[private]       # what `check private` refuses in the repo: your names, hosts, handles
+tokens = []            # e.g. ["Alex Chen", "陈亚力", "alex-mbp"]
+tokens_file = ""

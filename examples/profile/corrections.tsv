@@ -1,0 +1,6 @@
+# One rule a line: what the recognizer writes, TAB, what you said (docs/megavoice.md § I3).
+# Lower case matches any case; zh:<mishearing> fires only next to Chinese.
+orbit lee	Orbitly
+nimble us	Nimbus
+quill base	Quillbase
+陈雅丽	陈亚力

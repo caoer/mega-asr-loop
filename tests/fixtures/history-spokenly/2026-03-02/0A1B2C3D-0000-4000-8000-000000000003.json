@@ -1,0 +1,1 @@
+{"id":"0A1B2C3D-0000-4000-8000-000000000003","creationDate":794113204.0,"content":{"dictation":{"_0":{"success":{"_0":{"result":{"transcriptionData":{"modelId":"whisper-large-v3","segments":[{"text":"Ship the Nimbus build tonight."}]},"audioFile":{"duration":7200.0},"transcriptionDuration":1.1},"stages":[]}}}}}}

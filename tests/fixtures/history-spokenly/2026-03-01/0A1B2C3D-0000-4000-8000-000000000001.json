@@ -1,0 +1,1 @@
+{"id":"0A1B2C3D-0000-4000-8000-000000000001","creationDate":794019605.0,"content":{"dictation":{"_0":{"success":{"_0":{"result":{"transcriptionData":{"modelId":"soniox-stt","segments":[{"text":"Hello"},{"text":"Orbitly team,"},{"text":"今天发版"}]},"audioFile":{"duration":3.0},"transcriptionDuration":0.8},"stages":[{"kind":"pastePrepared","text":"Hello Orbitly team, 今天发版。"}]}}}}}}
