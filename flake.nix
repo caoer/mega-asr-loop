@@ -33,7 +33,7 @@
       # shell works under `nix develop -i` too.
       devShells = each (pkgs: {
         default = pkgs.mkShell {
-          packages = [ pkgs.python312 pkgs.uv pkgs.ffmpeg-headless pkgs.git pkgs.curl ];
+          packages = [ pkgs.python312 pkgs.uv pkgs.ffmpeg-headless pkgs.git pkgs.curl pkgs.go ];
           env = {
             UV_PYTHON = "${pkgs.python312}/bin/python3";
             UV_PYTHON_DOWNLOADS = "never";

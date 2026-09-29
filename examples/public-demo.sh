@@ -12,12 +12,12 @@
 # with the sensitivity verdict (docs/evaluation.md).
 #
 # Everything lives under $DEMO (default $XDG_DATA_HOME/mega-asr-loop/demo); your own profile is never read and
-# nothing leaves the machine. A rerun starts the loop over and keeps the downloads (about 450 MB). Needs uv, ffmpeg
-# and curl; megavoice is never used.
+# nothing leaves the machine. A rerun starts the loop over and keeps the downloads (about 450 MB). Needs uv, ffmpeg,
+# curl, git and go; megavoice is never used.
 #   DEMO_CLIPS=40                    clips per set
 #   DEMO_SETS="ascend librispeech"   adds LibriSpeech test-clean (CC BY 4.0, a 346 MB download)
-#   MEGA_ASR_ASRBENCH=<path>         mega-asr's asrbench (or asrbench on PATH): segment cuts with it; without one,
-#                                    segment is skipped and every other step runs
+#   MEGA_ASR_ASRBENCH=<path>         mega-asr's asrbench for segment; without it, the demo clones the public mega-asr
+#                                    at MEGA_ASR_REV into $DEMO/mega-asr and builds its asrbench there
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DEMO=${DEMO:-${XDG_DATA_HOME:-$HOME/.local/share}/mega-asr-loop/demo}
@@ -26,6 +26,8 @@ SETS=${DEMO_SETS:-ascend}
 SENSEVOICE=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
 WHISPER=sherpa-onnx-whisper-tiny
 ZIPFORMER=sherpa-onnx-x-asr-zipformer-transducer-zh-en-int8-2026-06-03
+MEGA_ASR=https://github.com/caoer/mega-asr
+MEGA_ASR_REV=f39516794ac16393a31633ac7d5318bc2e8ccc3b
 PY=(uv run --quiet --project "$REPO" --extra quality --extra sherpa python)
 LOOP=(uv run --quiet --project "$REPO" --extra quality --extra sherpa mega-asr-loop --config "$DEMO/config.toml")
 step() { printf '\n== %s\n' "$*" >&2; }
@@ -119,12 +121,14 @@ step "inventory: the recordings, their quality and language; the public transcri
 "${LOOP[@]}" split
 
 step "segment: each take as the runtime decodes it (asrbench split -whole at the default take.* constants)"
-if [ -n "${MEGA_ASR_ASRBENCH:-}" ] || command -v asrbench >/dev/null; then
-  "${LOOP[@]}" segment
-else
-  echo "skipped: no mega-asr asrbench (\$MEGA_ASR_ASRBENCH or PATH). The clips are all under 60 s, so no gate" \
-    "item here needs segments." >&2
+if [ -z "${MEGA_ASR_ASRBENCH:-}" ]; then
+  [ -d "$DEMO/mega-asr" ] || git clone --quiet "$MEGA_ASR" "$DEMO/mega-asr"
+  git -C "$DEMO/mega-asr" cat-file -e "$MEGA_ASR_REV^{commit}" 2>/dev/null || git -C "$DEMO/mega-asr" fetch --quiet
+  git -C "$DEMO/mega-asr" -c advice.detachedHead=false checkout --quiet "$MEGA_ASR_REV"
+  (cd "$DEMO/mega-asr" && CGO_ENABLED=0 go build ./cmd/asrbench)
+  export MEGA_ASR_ASRBENCH=$DEMO/mega-asr/asrbench
 fi
+"${LOOP[@]}" segment
 
 step "decode every take with each family's engine; backing: which families heard each reference token; score"
 for e in sensevoice whisper-tiny zipformer; do "${LOOP[@]}" engines run "$e"; done

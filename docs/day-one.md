@@ -7,7 +7,7 @@ megavoice, a GPU or a cloud account, and none of your recordings leave the machi
 
 ```bash
 git clone <this repo> mega-asr-loop && cd mega-asr-loop
-nix develop                   # python, uv, ffmpeg, git, curl; or have Python >= 3.11, uv and ffmpeg yourself
+nix develop                   # python, uv, ffmpeg, git, curl, go; or have Python >= 3.11, uv and ffmpeg yourself
 uv run pytest                 # offline, synthetic data: a few seconds
 uv run mega-asr-loop --help
 ```
@@ -17,14 +17,15 @@ wants `--extra sherpa` as well. On NixOS, work inside `nix develop`: outside it 
 Python, and manylinux wheels (pyarrow among them) fail to find `libstdc++.so.6`.
 
 The `segment` step cuts takes with mega-asr's `asrbench`, the runtime's own chunker (docs/evaluation.md § 3). Build
-it once from a mega-asr checkout and point the loop at it:
+it once from the public mega-asr (Go, no C toolchain) and point the loop at it:
 
 ```bash
-go build -o ~/.local/bin/ ./cmd/asrbench        # in the mega-asr checkout; `asrbench version` prints its chunker
-export MEGA_ASR_ASRBENCH=~/.local/bin/asrbench   # or [segment] asrbench in the profile, or asrbench on PATH
+git clone https://github.com/caoer/mega-asr && cd mega-asr
+CGO_ENABLED=0 go build ./cmd/asrbench           # ./asrbench; `./asrbench version` prints its chunker
+export MEGA_ASR_ASRBENCH=$PWD/asrbench          # or [segment] asrbench in the profile, or asrbench on PATH
 ```
 
-Every other step runs without it.
+Every other step runs without it. The demo below builds its own.
 
 ## 2. The loop on public speech
 
@@ -35,7 +36,8 @@ examples/public-demo.sh
 It fetches 40 clips of ASCEND test (Mandarin, English and code-switched conversation) and three local recognizers
 of three families, SenseVoice-Small (`funasr`), Whisper tiny (`whisper`) and a Zipformer transducer (`zipformer`),
 about 450 MB. It runs every step under its own profile in `~/.local/share/mega-asr-loop/demo/`: inventory, split,
-segment (only with an asrbench, above), a decode per family, backing, score, errors, select, a calibration round's
+segment (with an asrbench it builds from the public mega-asr at a pinned commit, unless `MEGA_ASR_ASRBENCH` names
+one), a decode per family, backing, score, errors, select, a calibration round's
 audit, a sealed prediction, a corrections candidate and its verify. Read `demo/data/reports/` (`backing.md` names
 the voters) and `demo/data/runs/demo/result.md` (its Reference sensitivity table) to see what each step leaves.
 Two fixed rules stand in for agents: `examples/demo-annotator.py` classifies the error spans, and
