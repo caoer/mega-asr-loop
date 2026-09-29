@@ -36,6 +36,9 @@ dev and 50 held-out takes, 30 takes per annotator batch, and a reviewer subset o
 - **Eligible takes** have a split, a language other than `none`, and at least one output with text.
 - **Batches** are dealt by a seeded hash, so every batch mixes days, languages and lengths. The reviewer's subset
   is a systematic draw by the same hash, within each split.
+- **One corpus:** `--source <kind>` draws only that source's takes (`calibrate sample --round sw1 --source
+  superwhisper`), for a source whose own held-out set is reported on its own. A forced id of another kind is left
+  out of that round.
 
 The same store and profile always give the same sample. A round is drawn once, because its references depend on
 it; for a new sample, use `--round r2`.

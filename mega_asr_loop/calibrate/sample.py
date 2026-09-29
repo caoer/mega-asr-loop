@@ -144,12 +144,23 @@ def _dur(r):
     return (r.get("audio") or {}).get("dur_s") or 0.0
 
 
-def run(data_root, rows, conf, name):
-    """Draw and write `<round>/sample.jsonl`. A round is drawn once: its references depend on it."""
+def of_source(rows, conf, kind):
+    """(rows, conf) limited to one source kind: a corpus's own round. A forced id of another kind is out of the
+    round, not missing."""
+    rows = list(rows)
+    other = {r["id"] for r in rows if (r.get("source") or {}).get("kind") != kind}
+    return [r for r in rows if r["id"] not in other], {**conf, "force": [f for f in conf["force"] if f not in other]}
+
+
+def run(data_root, rows, conf, name, source=None):
+    """Draw and write `<round>/sample.jsonl`, from every take or only a `source` kind's. A round is drawn once: its
+    references depend on it."""
     rd = round_dir(data_root, name)
     if (rd / "sample.jsonl").exists():
         raise CalibrationError(f"calibrate: round {name} is already drawn ({len(load_sample(rd))} takes); "
                                f"start another with --round")
+    if source:
+        rows, conf = of_source(rows, conf, source)
     out, rep = draw(rows, conf)
     write_private(rd / "sample.jsonl", "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in out))
     return out, rep
