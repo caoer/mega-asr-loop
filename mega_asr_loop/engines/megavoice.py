@@ -141,12 +141,14 @@ class Megavoice(Engine):
                 raise EngineError(f"engine {self.name}: unreadable `megavoice config show`: {e}") from None
         return self._eff[key]
 
-    def has_chunks(self):
-        """Does this megavoice's replay take -chunks? (It came with `megavoice version`.)"""
-        if not hasattr(self, "_chunks_ok"):
-            p = subprocess.run([self.bin(), "version"], capture_output=True, text=True)
-            self._chunks_ok = p.returncode == 0 and "chunker\t" in p.stdout
-        return self._chunks_ok
+    def version(self):
+        """`megavoice version` as {key: value}; {} for a megavoice without the verb (and without replay -chunks)."""
+        if not hasattr(self, "_version"):
+            xdg, _ = self.vocab_home(BASE)
+            p = subprocess.run([self.bin(), "version"], capture_output=True, text=True, env=self.env(xdg))
+            self._version = dict(ln.split("\t", 1) for ln in p.stdout.splitlines() if "\t" in ln) \
+                if p.returncode == 0 else {}
+        return self._version
 
     def llm(self, eff):
         f = eff.get("asr", {}).get("funasr", {})
@@ -175,7 +177,7 @@ class Megavoice(Engine):
         xdg, _ = self.vocab_home(variant)
         argv = self.argv(variant, "replay")
         env = self.env(xdg)
-        chunks = self.has_chunks()
+        chunks = bool(self.version().get("chunker"))
         names = {r["id"]: f"t{i:06d}" for i, r in enumerate(rows)}  # unique across processes
         parts = partition(rows, workers or self.ecfg.get("parallel") or 1)
         dirs = [Path(work) / f"p{k}" for k in range(len(parts))]

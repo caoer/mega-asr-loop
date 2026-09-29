@@ -71,7 +71,7 @@ def constants(cfg):
         eng = E.get(cfg, name)
         try:
             take = eng.effective(BASE).get("take", {})
-            ver = subprocess.run([eng.bin(), "version"], capture_output=True, text=True)
+            mv = eng.version()
         except E.EngineError as x:
             notes.append(f"segment: runtime constants from defaults ({x})")
             break
@@ -81,7 +81,6 @@ def constants(cfg):
             if key in take:
                 v = go_duration(take[key]) * scale
                 c[k] = round(v) if k == "pause_ms" else v
-        mv = versions(ver.stdout) if ver.returncode == 0 else {}
         if not mv.get("chunker"):
             notes.append(f"segment: engine {name}: `megavoice version` prints no chunker version (a megavoice "
                          f"older than the chunker version)")

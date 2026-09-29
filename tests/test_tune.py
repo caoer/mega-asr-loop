@@ -193,7 +193,7 @@ def test_settings_candidate_goes_through_the_engine_and_never_touches_the_live_c
     calls = [json.loads(x) for x in (tmp_path / "mv.log").read_text().splitlines()]
     reps = [c for c in calls if c.get("cmd") == "replay"]
     assert any("take.whole_max=30s" in c["sets"] for c in reps)
-    assert {c["cmd"] for c in calls} == {"replay", "config"}  # config show only: the fake refuses anything else
+    assert {c["cmd"] for c in calls} == {"replay", "config", "version"}  # read-only verbs; the fake refuses the rest
     assert all(Path(c["xdg"]).parent.name == "vocab" for c in calls)  # every call read copies, never the live dir
     assert sorted(w for c in reps for w in c["wavs"]) == sorted([f"t{i:06d}.wav" for i in range(9)] * 2)  # dev, 2 sides
     assert sha(live / "config.toml") == before and sorted(p.name for p in live.iterdir()) == ["config.toml"]
