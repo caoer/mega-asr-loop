@@ -13,7 +13,8 @@ uv run mega-asr-loop --help
 ```
 
 `uv run` installs the loop with its `quality` and `train` extras into `.venv/` on first use. The sherpa engine
-wants `--extra sherpa` as well.
+wants `--extra sherpa` as well. On NixOS, work inside `nix develop`: outside it uv picks the system's Nix-built
+Python, and manylinux wheels (pyarrow among them) fail to find `libstdc++.so.6`.
 
 The `segment` step cuts takes with mega-asr's `asrbench`, the runtime's own chunker (docs/evaluation.md § 3). Build
 it once from a mega-asr checkout and point the loop at it:
