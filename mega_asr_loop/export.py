@@ -9,8 +9,10 @@ Two formats:
 The label is read from labels.jsonl (docs/dataset.md § Resolve): `--label reference --tier T` walks each take's
 labels from its strongest at or above T (`engine` included) through the passes the run names (`--pass`, none by
 default: the plain label); `--label <engine>` names that engine's newest output as the training label, stored as an
-`engine` label row first. Uncertain spans `[?a|b]` are resolved to their best guess. The run's decisions (those of
-its passes) apply: a take a decision drops is left out, and so is a dropped segment.
+`engine` label row first. `--family F` names the family of the model the export trains: a `consensus` label that
+family wrote is left out, so a model never trains on its own agreement. Uncertain spans `[?a|b]` are resolved to
+their best guess. The run's decisions (those of its passes) apply: a take a decision drops is left out, and so is
+a dropped segment.
 
 A take's store segments (live, of its current audio) ride along in the folder export, each with its own label when
 one exists: a derived row of a listed pass that derives from the take's label (a relabelled slice), or a segment's
@@ -39,8 +41,14 @@ class ExportError(Exception):
     pass
 
 
-def take_label(row, rows, label, tier, passes):
+def own_consensus(lab, family):
+    """Is this a `consensus` label written from an output of `family`?"""
+    return bool(family) and lab.get("tier") == "consensus" and (lab.get("provenance") or {}).get("family") == family
+
+
+def take_label(row, rows, label, tier, passes, family=None):
     """(label row, None) or (None, why) for one take; `rows` are its take-unit labels."""
+    rows = [r for r in rows if not own_consensus(r, family)]
     if label != "reference":
         lab = L.output_label(row, label)
         if lab is None:
@@ -93,7 +101,7 @@ def live_segments(segments, takes):
 
 
 def export(cfg, fmt="manifest", label="reference", tier="reviewed", valid=0.1, out=None, speakers="single",
-           passes=()):
+           passes=(), family=None):
     if fmt not in ("manifest", "folder"):
         raise ExportError(f"format must be manifest or folder: {fmt!r}")
     if tier not in R.LABEL_TIERS:
@@ -117,7 +125,7 @@ def export(cfg, fmt="manifest", label="reference", tier="reviewed", valid=0.1, o
         why = why_not(row, speakers)
         lab = None
         if not why:
-            lab, why = take_label(row, by_take.get(row["id"], []), label, tier, passes)
+            lab, why = take_label(row, by_take.get(row["id"], []), label, tier, passes, family)
         if not why and row["id"] in drops:
             why = f"dropped by {drops[row['id']]['pass']}"
             used_dec.append(drops[row["id"]]["id"])
@@ -182,6 +190,7 @@ def export(cfg, fmt="manifest", label="reference", tier="reviewed", valid=0.1, o
     ids = [lab["id"] for _, _, lab, _, _ in rows] + [sg["label"] for *_, segs, _ in rows for sg in segs
                                                     if sg.get("label")]
     summary = {"format": fmt, "label": label, "tier": tier if label == "reference" else None, "passes": passes,
+               "family": family,
                "valid": valid, "salt": salt, "out": str(out), "train": parts["train"],
                "valid_takes": parts["valid"], "hours": round(P.hours([r for r, *_ in rows]), 3),
                "conventions": dict(Counter(convention(lab) for _, _, lab, _, _ in rows)), "skipped": dict(skipped),

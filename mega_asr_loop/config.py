@@ -49,7 +49,7 @@ SCHEMA = {
               **{f"salt_{k}": ("str", "") for k in ("megavoice", "spokenly", "folder", "superwhisper")},
               **{f"heldout_{k}": ("num", 0.0) for k in ("megavoice", "spokenly", "folder")},
               "heldout_superwhisper": ("num", 0.20)},  # its day-split held-out is its own English set
-    "annotator": {"command": ("argv", "")},
+    "annotator": {"command": ("argv", ""), "audit_command": ("argv", "")},
     "calibrate": {"dev": ("int", 100), "heldout": ("int", 50), "floor": ("num", 0.10), "seed": ("str", "calib-v1"),
                   "batch": ("int", 30), "review_dev": ("int", 30), "review_heldout": ("int", 10),
                   "force": ("strs", []), "context_chars": ("int", 1200)},
@@ -98,6 +98,10 @@ ENGINE_KINDS = {
 }
 MEGAVOICE_ENGINES = {"funasr": False, "doubao": True}  # megavoice's asr.engine values -> sends audio to a cloud
 CLOUD_KINDS = {"volc-seedasr", "spokenly-app"}  # spokenly-app counts as cloud: the app's model may be remote
+
+# [families]: engine[/model] = family, the independence unit of cross-recognition (docs/dataset.md § Families);
+# an output no key names is `unknown` and never votes
+FAMILY_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 SYNCED_MARKS = ("Mobile Documents", "CloudStorage", "Dropbox", "Google Drive", "OneDrive", "iCloud Drive")
 
@@ -181,7 +185,7 @@ def parse(text, path="<config>", env=None):
         raise ConfigError(f"config: {path}:{line}: {msg}" if line else f"config: {path}: {msg}")
 
     for k in data:
-        if k not in SCHEMA and k not in ("source", "engine", "devices"):
+        if k not in SCHEMA and k not in ("source", "engine", "devices", "families"):
             err(k, f"unknown key '{k}'")
     cfg = {k: _table(data.get(k, {}), spec, f"{k}.", err) for k, spec in SCHEMA.items()}
     if cfg["profile"]["data"] is None:
@@ -228,6 +232,19 @@ def parse(text, path="<config>", env=None):
         if cls not in D.CLASSES:
             err(f"devices.{dev}", f"'devices.\"{dev}\"' must be one of {', '.join(D.CLASSES)}: {cls!r}")
     cfg["devices"] = dict(devs)
+
+    fams = data.get("families", {})
+    if not isinstance(fams, dict):
+        err("families", "'families' must be a table of engine[/model] = family")
+    for key, fam in fams.items():
+        eng, _, model = key.partition("/")
+        if not eng or (_ and not model):
+            err(f"families.{key}", f"'families.\"{key}\"': a key is an engine name, or engine/model (the model may "
+                                   f"hold * and ? wildcards)")
+        if not isinstance(fam, str) or not FAMILY_RE.fullmatch(fam):
+            err(f"families.{key}", f"'families.\"{key}\"' must be a family name (lowercase letters, digits, '.', "
+                                   f"'_' or '-'): {fam!r}")
+    cfg["families"] = dict(fams)
 
     engines = data.get("engine", {})
     if not isinstance(engines, dict) or not all(isinstance(e, dict) for e in engines.values()):

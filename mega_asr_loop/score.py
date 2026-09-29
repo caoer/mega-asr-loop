@@ -482,6 +482,36 @@ def deletions(ref, hyp):
     return out
 
 
+# --- backing: which independent families heard each reference token ------------------------------------------------
+
+UNKNOWN = "unknown"
+BACKED, SPLIT, UNCONFIRMED = "b", "s", "u"
+
+
+class Unmeasured(Exception):
+    """Fewer than 2 families may vote on a comparison: its backed-only measures are `unmeasured`."""
+
+
+def backing_mask(votes, exclude=()):
+    """(voters, marks) for one comparison. `votes` is a label's {family: "0110…"} (mega_asr_loop/backing.py); the
+    voters are its families but `unknown` and those in `exclude` (the candidate's, the reference's provenance
+    family, any the run names). marks holds one character per label token: `b` backed (2 or more voters contain it,
+    so both of 2), `s` split (1 does), `u` unconfirmed (none does). Fewer than 2 voters raise Unmeasured."""
+    voters = sorted(f for f in (votes or {}) if f != UNKNOWN and f not in set(exclude))
+    if len(voters) < 2:
+        raise Unmeasured(f"{len(voters)} voting famil{'y' if len(voters) == 1 else 'ies'}"
+                         f"{' (' + ', '.join(voters) + ')' if voters else ''} after excluding "
+                         f"{', '.join(sorted(set(exclude))) or 'none'}; a comparison needs 2")
+    n = {len(votes[f]) for f in voters}
+    if len(n) != 1:
+        raise ValueError(f"votes of different lengths: {', '.join(f'{f} {len(votes[f])}' for f in voters)}")
+    marks = []
+    for i in range(n.pop()):
+        c = sum(votes[f][i] == "1" for f in voters)
+        marks.append(BACKED if c >= 2 else SPLIT if c == 1 else UNCONFIRMED)
+    return voters, "".join(marks)
+
+
 # --- aggregation and comparison ------------------------------------------------------------------------------------
 
 class Tally:

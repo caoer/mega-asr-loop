@@ -6,6 +6,10 @@ changed one is a new row. A derived label names its pass; `params` holds the pas
 file it read, and the last part hashes its parent's id: a rerun with the same inputs is a no-op, a changed input a
 new row.
 
+`consensus` writes a take's `consensus` label where at least 3 declared families decoded it and every two of them are
+within 0.10 of each other (normalized token distance): the text is the output with the smallest summed distance,
+and the label's provenance names that output's family, so an export for a model of that family can leave it out.
+
 `resolve` picks, per unit, the strongest root label at or above a tier floor, then walks its `derived_from` chain
 through the passes a run names (none by default: the plain label) to the newest leaf, never onto a label below the
 floor. The take's `reference` is that walk at floor `consensus`: an `engine` label never becomes a reference.
@@ -19,12 +23,17 @@ import hashlib
 import json
 from collections import defaultdict
 
+from . import backing as B
 from . import dataset as D
 from . import record as R
+from .score import UNKNOWN, tokens
+from .select import distance
 
 TIERS = R.LABEL_TIERS  # weakest first
 REFERENCE_FLOOR = "consensus"
 RECORDED_LABELS = ("spokenly", "folder")  # source kinds whose recorded text is a label (tier engine)
+CONSENSUS_FAMILIES = 3   # voting families a consensus needs
+CONSENSUS_MAX = 0.10     # the largest pairwise normalized distance among them
 KIND_OF_TIER = {"label": "user", "edit": "user", "reviewed": "annotator", "consensus": "consensus"}
 
 
@@ -236,3 +245,55 @@ def segment_label(rows, take_chain, floor, passes):
     if kids:
         return _leaf(kids, rows, ok, passes)
     return resolve(rows, floor, passes)
+
+
+def consensus(row, families, at=None):
+    """(the take's `consensus` label, None), or (None, why): one output per declared family (its last usable one),
+    at least CONSENSUS_FAMILIES of them, every pairwise distance (normalized tokens after the t2s fold, edits over the
+    longer length) within CONSENSUS_MAX; the text is the output with the smallest summed distance."""
+    per = {}
+    for o in row.get("outputs") or []:
+        fam = B.output_family(families, o)
+        text = o.get("text") if o.get("text") is not None else o.get("text_raw")
+        if B.voting(o) and fam != UNKNOWN and (text or "").strip():
+            per[fam] = (o, text.strip())
+    fams = sorted(per)
+    if len(fams) < CONSENSUS_FAMILIES:
+        return None, f"fewer than {CONSENSUS_FAMILIES} voting families"
+    toks = {f: tokens(B.t2s(per[f][1]), "normalized") for f in fams}
+    d = {}
+    for i, a in enumerate(fams):
+        for b in fams[i + 1:]:
+            m = max(len(toks[a]), len(toks[b]))
+            d[(a, b)] = d[(b, a)] = distance(toks[a], toks[b]) / m if m else 0.0
+    worst = max(d.values())
+    if worst > CONSENSUS_MAX:
+        return None, f"families disagree by more than {CONSENSUS_MAX}"
+    best = min(fams, key=lambda f: (sum(d[(f, g)] for g in fams if g != f), f))
+    o, text = per[best]
+    return label("take", row["id"], text, "consensus", convention=output_convention(o),
+                 provenance={"kind": "consensus", "engine": o.get("engine"), "model": o.get("model"), "family": best,
+                             "path": o.get("path"), "config_sha": o.get("config_sha"),
+                             "source": "consensus of " + ", ".join(fams),
+                             "notes": f"largest pairwise distance {worst:.3f}"}, at=at), None
+
+
+def write_consensus(cfg, ids=None):
+    """`labels consensus`: a consensus label for every take (or `ids`) that has one, then their reference views.
+    Returns {takes, labels, added, refused: {why: takes}, written}."""
+    root = cfg["profile"]["data"]
+    takes = R.load(root)
+    want = set(ids) if ids else None
+    rows, refused, at = [], defaultdict(int), D.now()
+    for row in takes.values():
+        if want is not None and row["id"] not in want:
+            continue
+        lab, why = consensus(row, cfg.get("families") or {}, at)
+        if lab is None:
+            refused[why] += 1
+        else:
+            rows.append(lab)
+    res = R.append_labels(root, rows) if rows else {"added": 0}
+    got = resolve_references(root, ids=[r["target"] for r in rows]) if rows else {"written": 0}
+    return {"takes": sum(refused.values()) + len(rows), "labels": len(rows), "added": res["added"],
+            "refused": dict(refused), "written": got["written"]}

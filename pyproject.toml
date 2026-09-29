@@ -29,7 +29,7 @@ dev = ["pytest>=8", "mega-asr-loop[quality,train]"]
 include = ["mega_asr_loop*"]
 
 [tool.setuptools.package-data]
-mega_asr_loop = ["calibrate/brief.md", "errors_brief.md", "prediction_template.md"]
+mega_asr_loop = ["calibrate/brief.md", "errors_brief.md", "prediction_template.md", "t2s.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

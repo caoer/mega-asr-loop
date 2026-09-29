@@ -66,6 +66,25 @@ kind = "whisper-cpp"
 bin = "whisper-server"
 model = "~/models/ggml-large-v3-turbo.bin"
 
+# Families: the unit of independence when engines vouch for a reference (backing, consensus, select). Two builds
+# of one model are one family, and the same model behind two vendors too. A key is an engine name (an
+# [engine.<name>], or the engine a source recorded) or engine/model, the model part with * and ? wildcards; an
+# output no key names is `unknown` and never votes.
+[families]
+funasr = "funasr"                              # megavoice's local model, decoded or recorded
+doubao = "seed"                                # Doubao Seed-ASR
+whisper = "whisper"
+qwen3-asr = "qwen"                             # an [engine.qwen3-asr] (qwen-asr or mlx-audio)
+firered = "firered"                            # an [engine.firered]: FireRedASR2-AED
+glm-asr = "glm"                                # an [engine.glm-asr]: GLM-ASR-Nano
+superwhisper = "whisper"                       # every Superwhisper model is a Whisper build
+"spokenly/gpt-transcribe" = "openai"           # Spokenly's recorded outputs, by model
+"spokenly/gpt-4o-mini-transcribe" = "openai"
+"spokenly/scribe-v2" = "elevenlabs"
+"spokenly/soniox-*" = "soniox"
+"spokenly/deepgram-api" = "deepgram"
+"spokenly/grok-stt" = "xai"
+
 # Your vocabulary files (they stay where they are; the loop reads them and never writes them).
 [vocabulary]
 hotwords = "~/.config/megavoice/hotwords.txt"
@@ -76,7 +95,7 @@ terms = "~/.config/megavoice/vocabulary.tsv"
 tau = 0.25
 snr_floor_db = 5
 srmr_floor = 1.0
-engines = []    # the engines whose outputs vote; [] = every engine a take has
+engines = []    # the engines whose outputs vote; [] = every engine a take has (each declared family once)
 
 [split]         # changing a rule constant means a new salt, and a new corpus
 salt = "v1"
@@ -89,6 +108,7 @@ asrbench = ""          # mega-asr's asrbench binary; "" = $MEGA_ASR_ASRBENCH, el
 
 [annotator]     # optional: a command that reads a packet on stdin and writes JSONL on stdout
 command = ""
+audit_command = ""     # the same for `calibrate audit`'s packet: a second, independent reader
 
 [calibrate]     # the reference sample (docs/calibration.md)
 dev = 100              # takes drawn from dev, and from held-out

@@ -101,7 +101,8 @@ def test_postprocessed_only_when_it_differs(tmp_path, rec):
     assert raw["timing"] == [{"start": 0.0, "end": 1.5, "text": "um so the parser"},
                              {"start": 1.5, "end": 2.9, "text": "should uh skip blank lines"}]
     assert [o["path"] for o in rows[f"sw:{DEVICE}"]["outputs"]] == [None]  # result == rawResult, no llmResult
-    assert select.voters(rows[f"sw:{POST}"]) == {"superwhisper": raw["text"]}  # a rewrite never votes
+    rewrites = rows[f"sw:{POST}"]  # a rewrite never votes
+    assert select.voters(rewrites, {"superwhisper": "whisper"}) == {"whisper": raw["text"]}
 
 
 def test_the_device_is_parsed(tmp_path, rec):

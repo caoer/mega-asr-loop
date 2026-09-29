@@ -109,7 +109,7 @@ def cmd_inventory(a):
 
 def cmd_calibrate(a):
     from . import record
-    from .calibrate import CalibrationError, packets, refs, review, sample
+    from .calibrate import CalibrationError, audit, packets, refs, review, sample
     cfg = _load(a)
     root = C.ensure_data_root(cfg["profile"]["data"])
     try:
@@ -142,6 +142,22 @@ def cmd_calibrate(a):
             else:
                 print("calibrate agree: no take has both references yet")
             print(f"report: {root / 'reports' / 'calibration.md'}")
+        elif a.action == "audit":
+            s = audit.run(root, cfg, a.round, against=a.against, evidence=a.evidence, lean=a.lean)
+            if "waiting" in s:
+                print(f"calibrate audit: round {a.round}: {s['takes']} takes drawn; packet {s['waiting']}. Write the "
+                      f"answers to {s['answers']} (or set [annotator] audit_command), then run it again")
+                return 0
+            print(f"calibrate audit: round {a.round}: {len(s['takes'])} takes; ref_error "
+                  + (f"{100 * s['ref_error']:.2f} % [{100 * s['ci'][0]:.2f}, {100 * s['ci'][1]:.2f}]"
+                     if s["ref_error"] is not None else "unmeasured")
+                  + f" ({s['mode']}); evidence: {s['evidence']}; lean: {s['lean']}"
+                  + ("; partial" if s["partial"] else ""))
+            if s["no_gate_reference"]:
+                print(f"  no gate reference (tier {audit.FLOOR} or above) for {len(s['no_gate_reference'])}: "
+                      + ", ".join(s["no_gate_reference"][:20]))
+            if s["unanswered"]:
+                print(f"  unanswered: {len(s['unanswered'])}: " + ", ".join(s["unanswered"][:20]))
         else:
             s = refs.collect(root, a.round)
             print(f"calibrate collect: {s['references']} reference(s) stored (tier reviewed), {s['resolved']} "
@@ -157,12 +173,16 @@ def cmd_engines(a):
     from . import engines as E
     cfg = _load(a)
     if a.action == "list":
+        from .backing import family_of
         for name, e in cfg["engine"].items():
+            model = None
             try:
-                state = f"model {E.get(cfg, name).describe()['model']}"
+                model = E.get(cfg, name).describe()["model"]
+                state = f"model {model}"
             except E.EngineError as x:
                 state = f"unavailable: {x}"
-            print(f"{name}  {e['kind']}  {'cloud' if C.is_cloud(e) else 'local'}  {state}")
+            print(f"{name}  {e['kind']}  {'cloud' if C.is_cloud(e) else 'local'}  "
+                  f"family {family_of(cfg['families'], name, model)}  {state}")
         return 0
     if not a.name:
         sys.exit("engines run: name the engine ([engine.<name>] in the profile)")
@@ -407,7 +427,7 @@ def cmd_export(a):
     from . import export
     try:
         s = export.export(_load(a), fmt=a.format, label=a.label, tier=a.tier, valid=a.valid, out=a.out,
-                          speakers=a.speakers, passes=a.passes or ())
+                          speakers=a.speakers, passes=a.passes or (), family=a.family)
     except export.ExportError as e:
         sys.exit(f"export: {e}")
     print(f"export: {s['train']} train, {s['valid_takes']} valid ({s['hours']:.2f} h) -> {s['out']}")
@@ -487,6 +507,22 @@ def cmd_segment(a):
     return 0
 
 
+def cmd_backing(a):
+    from . import backing
+    s = backing.run(_load(a), ids=a.id)
+    print(f"backing: votes on {s['labels']} label(s), {s['updated']} updated")
+    for cand, c in s["candidates"].items():
+        print(f"  a {cand} candidate: {c['references']} reference(s), {c['unmeasured']} unmeasured; voters "
+              + ("; ".join(f"{k} ({n})" for k, n in sorted(c["voters"].items())) or "none"))
+    if s["unknown"]:
+        print("  outputs of no declared family (they never vote; declare them under [families]): "
+              + ", ".join(f"{e} {n}" for e, n in sorted(s["unknown"].items())))
+    if s["too_long"]:
+        print(f"  {len(s['too_long'])} label(s) too long to align: see the report")
+    print(f"report: {s['report']}")
+    return 0
+
+
 def cmd_labels(a):
     from . import labels as L
     cfg = _load(a)
@@ -505,6 +541,13 @@ def cmd_labels(a):
             if i["unmapped"]:
                 print(f"  not imported, {len(i['unmapped'])}: " + "; ".join(i["unmapped"][:20])
                       + (" …" if len(i["unmapped"]) > 20 else ""))
+        return 0
+    if a.action == "consensus":
+        s = L.write_consensus(cfg, ids=a.id)
+        print(f"labels consensus: {s['labels']} of {s['takes']} take(s) have a consensus ({s['added']} new "
+              f"label(s)); {s['written']} reference(s) written")
+        for why, n in sorted(s["refused"].items()):
+            print(f"  none for {n}: {why}")
         return 0
     s = L.resolve_references(cfg["profile"]["data"], passes=a.passes or ())
     print(f"labels resolve: {s['resolved']} of {s['takes']} take(s) resolved at tier consensus or above"
@@ -539,9 +582,14 @@ def build_parser():
     p.set_defaults(fn=cmd_inventory)
 
     p = sub.add_parser("calibrate", help="build references for a sample of takes: sample, packets, annotate, "
-                                         "agree, collect (docs/calibration.md)")
-    p.add_argument("action", choices=["sample", "packets", "annotate", "agree", "collect"])
+                                         "agree, collect; audit: a second, independent reference for a subset "
+                                         "(docs/calibration.md)")
+    p.add_argument("action", choices=["sample", "packets", "annotate", "agree", "collect", "audit"])
     p.add_argument("--round", default="r1", help="the calibration round (default r1)")
+    p.add_argument("--against", help="audit: an existing reference set (JSONL {id, reference}) in place of the "
+                                     "audit packet's answers")
+    p.add_argument("--evidence", help="audit: what the audit reader used (e.g. listener)")
+    p.add_argument("--lean", help="audit: the engine the gate references lean towards, when known (e.g. base)")
     p.add_argument("--review", action="store_true", help="annotate: run the blind reviewer's packet")
     p.set_defaults(fn=cmd_calibrate)
 
@@ -666,6 +714,8 @@ def build_parser():
                                                       "(default reviewed)")
     p.add_argument("--pass", dest="passes", action="append", metavar="PASS",
                    help="follow derived labels and apply the decisions of this pass (repeatable; default none)")
+    p.add_argument("--family", help="the family of the model this export trains ([families]): its own consensus "
+                                    "labels are left out")
     p.add_argument("--valid", type=float, default=0.1, help="share of dev days drawn into valid (default 0.1)")
     p.add_argument("--speakers", choices=["single", "any"], default="single",
                    help="single (default): leave out takes the speakers step found multi or unsure")
@@ -693,13 +743,20 @@ def build_parser():
     p.set_defaults(fn=cmd_segment)
 
     p = sub.add_parser("labels", help="resolve: write every take's reference view from labels.jsonl; "
-                                      "ingest-recipe: a recipe data dir's texts and decisions as derived rows")
-    p.add_argument("action", choices=["resolve", "ingest-recipe"])
+                                      "ingest-recipe: a recipe data dir's texts and decisions as derived rows; "
+                                      "consensus: a consensus label where 3 or more families agree")
+    p.add_argument("action", choices=["resolve", "ingest-recipe", "consensus"])
+    p.add_argument("--id", action="append", help="consensus: only this take id (repeatable)")
     p.add_argument("dirs", nargs="*", metavar="DIR", help="ingest-recipe: recipe data dirs (segments.jsonl, "
                                                         "train/valid.jsonl, decisions.jsonl, clean-report.json)")
     p.add_argument("--pass", dest="passes", action="append", metavar="PASS",
                    help="follow derived labels of this pass (repeatable; default none: the plain label)")
     p.set_defaults(fn=cmd_labels)
+
+    p = sub.add_parser("backing", help="which declared families heard each label token: votes on every take label, "
+                                       "reports/backing.md")
+    p.add_argument("--id", action="append", help="only this take id (repeatable)")
+    p.set_defaults(fn=cmd_backing)
 
     p = sub.add_parser("check", help="private: refuse private values in the repo's committable files and staged diff")
     p.add_argument("what", choices=["private"])

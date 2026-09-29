@@ -37,7 +37,7 @@ fields, each written by the step named, and `v: 2`:
 | `context` | megavoice only: `target`; with `transcripts`, the conversation `link` (status, kind exact/fuzzy, turn) and, when matched, `sent_text`, `edited`, `prev_turn` tail | source |
 | `speaker` | `{class: single\|multi\|unsure, score, method}` | speakers |
 | `split` | `{tag: dev\|heldout, rule}`, the rule `<unit>/<salt>/<fraction>` (unit `day`, or `day-engine` for megavoice); assigned once and never moved; `train`/`valid` are drawn by `export`, inside `dev` only | split |
-| `selection` | `{tag: keep\|exclude, clause: a\|b\|c\|null, why, assessed, n_engines, min_d, rule}`, recomputed on every `select` | select |
+| `selection` | `{tag: keep\|exclude, clause: a\|b\|c\|null, why, assessed, n_engines (voting families, docs/dataset.md § Families and backing), min_d, rule}`, recomputed on every `select` | select |
 | `flags[]` | `cancelled`, `empty`, `mic-test`, `after-snapshot`, `overlap`, … | any step |
 
 ### Device

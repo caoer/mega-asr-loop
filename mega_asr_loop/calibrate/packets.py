@@ -17,6 +17,11 @@ ROLE = {
     "reviewer": ("You are the blind reviewer. Someone else is writing references for these takes; you have not seen "
                  "them and must not look for them. Derive every reference yourself, from the same evidence, under "
                  "the same rules."),
+    "auditor": ("You are an independent second reader. Other readers already wrote references for these takes from "
+                "the conversation and what the speaker sent; you see neither, and must not look for them. You get "
+                "every recognizer's output named by its family (outputs of one family share their mistakes, so "
+                "agreement inside a family is one voice, not two). Derive every reference yourself, under the same "
+                "rules."),
 }
 
 
@@ -89,6 +94,8 @@ def render(e, n):
         lines.append(f"- **The speaker's own label (authoritative):** {e['label']}")
     for o in e["outputs"]:
         name = o["engine"] + (f" ({o['model']})" if o["model"] else "") + (", delivered" if o["delivered"] else "")
+        if o.get("family"):
+            name += f", family {o['family']}"
         raw, text = o["raw"], o["text"]
         if raw is not None and raw != text:
             lines.append(f"- {name}, raw: {raw}")

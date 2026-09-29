@@ -97,6 +97,34 @@ line per changed take to `resolutions.jsonl` in the round folder: `{"id", "refer
 The agreement measures two readers of the same text evidence, not two listeners. Where every engine errs the
 same way, both references inherit the error. The marks are the honest bound on that.
 
+## Audit
+
+The reviewer read the same text evidence as the annotators, so their agreement cannot see an error both inherit.
+`calibrate audit` measures the references against a second, independent reference for a subset:
+
+```
+mega-asr-loop calibrate audit                        # draw 40 takes, write audit/packet.md; with answers: measure
+mega-asr-loop calibrate audit --against refs.jsonl   # measure against an existing reference set instead
+```
+
+- **The subset** is 40 takes of the round's sample, a systematic draw by the reviewer's hash under its own seed
+  (`audit/sample.jsonl`).
+- **The packet** (`audit/packet.md`) shows every output named by its family (docs/dataset.md § Families and backing)
+  and nothing of the conversation, what you sent or your label: the audit reader works from evidence the
+  annotators did not use. A listener is the other kind of audit: write the answers by hand.
+- **The answers** go to `audit/refs.jsonl`, in the annotators' format, by hand or from `[annotator]
+  audit_command` (the packet on stdin, JSONL on stdout). The next `calibrate audit` measures them.
+- **`--against FILE`** takes an existing set (`{"id", "reference"}` per line, any takes of the store) and stores a
+  copy as the round's `audit/refs.jsonl`. `--evidence` says what its reader used and `--lean` which engine the
+  gate references lean towards when you know it (`base` when their annotators saw the base model's raw text).
+
+Each audited take's gate reference (its label at tier `reviewed` or above) is compared with the audit reference as
+`agree` compares two readers. `dataset.json` `calibration.<round>.audit` stores `takes`, `ref_error` (the
+normalized distance, micro), `ci` (its bootstrap 95 % interval over takes), `mode`, `evidence`, `lean`, `partial`
+(fewer than 30 takes compared), `refs` and the agree counts; `audit/agreement.json` holds the per-take rows.
+`ref_error` is the references' quality. It is not a tie band: most of a reference's own error cancels in a paired
+delta between two models, so `verify` uses the audit references only to confirm the sign of an improvement.
+
 ## Collect
 
 `collect` writes each annotated take's reference as a label row in `labels.jsonl` (docs/dataset.md), provenance
@@ -115,9 +143,9 @@ an id that two batches both answered.
 A take whose stored reference is your own label keeps it: a label outranks every other tier. A pre-send edit
 does not. It is evidence, not a full label: you fixed the spans you noticed and sent the rest as the engine wrote
 it. So a reviewed reference replaces an edit, and the sent text stays in the take's `context`, where the packets
-show it to the annotator. Reference tiers from strongest to weakest are `label`, `reviewed`, `edit`, `consensus`;
-the store never lets a weaker tier overwrite a stronger one. `score`, `errors` and gates use `reviewed` and above;
-an edit-tier take enters a score only when you ask for it (`score --tier edit`).
+show it to the annotator. Reference tiers from strongest to weakest are `label`, `reviewed`, `edit`, `consensus`
+(docs/dataset.md); the store never lets a weaker tier overwrite a stronger one. `score`, `errors` and gates use
+`reviewed` and above; an edit-tier take enters a score only when you ask for it (`score --tier edit`).
 
 ## Error classes
 

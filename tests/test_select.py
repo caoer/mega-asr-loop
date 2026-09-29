@@ -14,6 +14,7 @@ from mega_asr_loop import speakers
 from mega_asr_loop import split as SP
 
 SEL = {"tau": 0.25, "snr_floor_db": 5.0, "srmr_floor": 1.0, "engines": []}
+FAM = {"e0": "alpha", "e1": "beta", "e2": "gamma"}  # each fixture engine its own declared family
 
 
 def outs(*texts, kind="recorded"):
@@ -25,8 +26,8 @@ def row(rid, texts=(), q=None, **kw):
     return {"id": rid, "outputs": outs(*texts), "quality": q or {"snr_db": 20.0, "srmr": 2.5, "speech_s": 3.0}, **kw}
 
 
-def v(r, **sel):
-    return S.verdict(r, {**SEL, **sel})
+def v(r, fam=FAM, **sel):
+    return S.verdict(r, {**SEL, **sel}, fam)
 
 
 # --- select -----------------------------------------------------------------------------------------------------
@@ -45,7 +46,7 @@ def test_clause_b_two_disagree_below_the_floor(q):
 
 def test_two_disagreeing_on_good_audio_are_kept():
     got = v(row("mv:1", ("hello Orbitly team", "今天天气很好")))
-    assert (got["tag"], got["clause"], got["why"]) == ("keep", None, "2 engines disagree on audio above the floor")
+    assert (got["tag"], got["clause"], got["why"]) == ("keep", None, "2 families disagree on audio above the floor")
 
 
 def test_clause_c_all_empty_over_speech():
@@ -65,6 +66,16 @@ def test_one_output_is_not_assessed_and_errors_do_not_vote():
     r["outputs"].append({"engine": "e9", "text": None, "error": "timeout"})
     got = v(r)
     assert (got["tag"], got["assessed"], got["n_engines"]) == ("keep", False, 1)
+
+
+def test_a_family_votes_once_and_an_undeclared_engine_never():
+    r = row("mv:1", ("部署 Nimbus 的脚本", "Orbitly 日志级别", "明天下午开会"))
+    got = v(r, fam={"e0": "alpha", "e1": "beta"})  # e2 declared nowhere: unknown, no vote
+    assert (got["n_engines"], got["clause"]) == (2, None)
+    got = v(r, fam={"e0": "alpha", "e1": "alpha", "e2": "beta"})  # e0 and e1 one family: its last output votes
+    assert got["n_engines"] == 2 and S.voters(r, {"e0": "alpha", "e1": "alpha", "e2": "beta"}) == {
+        "alpha": "Orbitly 日志级别", "beta": "明天下午开会"}
+    assert v(r, fam={})["why"] == "not assessed: fewer than 2 voting families"
 
 
 def test_tokens_fold_numbers_letters_and_fillers():
@@ -88,7 +99,8 @@ def store_cfg(tmp_path, rows, **split):
         R.append_labels(data, labs)
     extra = "".join(f"{k} = {json.dumps(v)}\n" for k, v in split.items())
     p = tmp_path / "config.toml"
-    p.write_text(f"[profile]\ndata = '{data}'\n[split]\n{extra}")
+    p.write_text(f"[profile]\ndata = '{data}'\n[split]\n{extra}[families]\ne0 = 'alpha'\ne1 = 'beta'\n"
+                 f"e2 = 'gamma'\n")
     return C.load(p)
 
 
@@ -99,7 +111,7 @@ def test_select_run_writes_rows_and_report(tmp_path):
     s = S.run(cfg)
     assert (s["excluded"], s["by_clause"], s["hours_excluded"]) == (1, {"a": 1}, 0.001)
     got = R.load(cfg["profile"]["data"])
-    assert got["mv:20260301-091500"]["selection"]["rule"] == "select-v1 tau=0.25 snr<5.0 srmr<1.0"
+    assert got["mv:20260301-091500"]["selection"]["rule"] == "select-v2 tau=0.25 snr<5.0 srmr<1.0"
     md = Path(s["report"]).read_text()
     assert "| megavoice | 1 | 1 | 0.00 | 1 | 0.001 | (a) 1 |" in md and "## Disagreement by snr_db band" in md
 

@@ -23,10 +23,11 @@ refused with the file and line.
 ## `dataset.json`
 
 `schema` (2), `created`, `salts` (the split salts in force), `rules` (the rule versions the takes carry: split,
-select, quality, lang), `families` (engine → family), `sources` (takes per source kind), `calibration` (rounds and
-their audits), `counts` (rows per store) and `migrations` (one entry per migration or recipe import). It is the
-store's version marker: a data root with `takes.jsonl` and no `dataset.json` is a schema-1 store; a fresh data root
-gets its `dataset.json` before its first store file.
+select, quality, lang, cut, backing), `families` (the `[families]` map `backing` used), `sources` (takes per source
+kind), `calibration` (rounds and their audits, docs/calibration.md § Audit), `counts` (rows per store) and
+`migrations` (one entry per migration or recipe import). It is the store's version marker: a data root with
+`takes.jsonl` and no `dataset.json` is a schema-1 store; a fresh data root gets its `dataset.json` before its first
+store file.
 
 ## `segments.jsonl`
 
@@ -66,7 +67,7 @@ differ. A take already cut under the current rule and audio is not cut again.
 | `text`, `uncertain[]` | the text; `[?a\|b]` spans and their marks as `calibrate` writes them |
 | `tier` | `label` > `reviewed` > `edit` > `consensus` > `engine`, or null for a migrated reference that had none |
 | `convention` | how the text is written (`user`, `rubric-v1`, an engine's name, …) |
-| `votes` | `{family: "0110…"}`, one character per normalized token (written by `backing`) |
+| `votes` | `{family: "0110…"}`, one character per `folded` token (written by `backing`, § Families and backing) |
 | `provenance` | `{kind: engine\|annotator\|reviewer\|user\|consensus\|derived, engine, model, family, path, config_sha, round, batch, annotator, source, notes}` |
 | `review` | `{reviewed, agreement, resolved}` |
 | `meta` | `{correct, label_source, labeled_at}` |
@@ -97,6 +98,45 @@ only `votes` merge onto a stored row, family by family. A derived row's parent m
 **Resolve.** For a unit, the strongest root label at or above a tier floor (newest on a tie), then the newest leaf
 of its `derived_from` chain through the passes the run names — none by default, the plain label — never stepping
 onto a label below the floor. A gate's walk (floor `reviewed`) therefore stops before a relabel.
+
+## Families and backing
+
+A **family** is the unit of independence when engines vouch for a text: two Whisper builds, or one model behind two
+vendors, are one family. The profile's `[families]` table names them (examples/config.toml carries a full map):
+
+```
+[families]
+funasr = "funasr"                  # an engine name: [engine.<name>], or the engine a source recorded
+doubao = "seed"
+superwhisper = "whisper"
+"spokenly/soniox-*" = "soniox"     # engine/model; the model part may hold * and ? wildcards
+```
+
+An exact `engine/model` key wins, then the first matching pattern, then the bare engine. An output no key names is
+`unknown` and never votes. `engines list` prints each engine's family; `dataset.json` `families` records the map
+`backing` last used.
+
+**Votes.** `mega-asr-loop backing [--id ID]…` writes on every take label one vote string per family (`votes`), one
+character per token of the label: the texts are folded traditional → simplified (a built-in table,
+`mega_asr_loop/t2s.txt`; the `opencc` package when it is installed), cut into `folded` tokens, and aligned; a token
+is `1` when an output of that family holds it at its aligned position, else `0`. A family with several outputs votes
+once, `1` where any holds the token. The voting outputs are base decodes (never a candidate variant), not failed,
+not a postprocessed rewrite, each with its raw text (before a corrections table). Votes merge family by family, so a
+rerun after a new decode updates them. `dataset.json` `rules.backing` records the rule, the mode and the fold; a
+label too long to align (over 4,000,000 token pairs) is skipped and listed.
+
+**Masks.** A comparison derives its own mask from the stored votes: the candidate's family, the reference's
+provenance family (a Seed-written reference is never backed by `seed`) and any family the run names do not vote. A
+reference token is **backed** when 2 or more voters hold it (with 2 voters: both), **split** when one does,
+**unconfirmed** when none does. Fewer than 2 voters leave the comparison `unmeasured`; `reports/backing.md` names the
+voters per candidate family and warns below 3.
+
+**Consensus.** `mega-asr-loop labels consensus [--id ID]…` writes a take label of tier `consensus` where at least 3
+families decoded the take and every two of them are within 0.10 (normalized token distance over the longer text,
+one output per family): its text is the output with the smallest summed distance, and its provenance names that
+output's engine and family. It becomes the take's `reference` view only when no stronger label exists, and never
+reaches a gate (floor `reviewed`). `export --family F` leaves out the consensus labels family F wrote, so a model
+never trains on its own agreement.
 
 ## `decisions.jsonl`
 
