@@ -1,0 +1,12 @@
+{
+ "appVersion": "1.44.0",
+ "languageSelected": "en",
+ "datetime": "2026-01-01T11:00:00",
+ "duration": 2000,
+ "modelName": "Ultra",
+ "modeName": "Default",
+ "recordingDevice": "AppleUSBAudioEngine:Acme Inc.:Acme Desk Display:00000001:6",
+ "rawResult": "open the weekly notes",
+ "result": "open the weekly notes",
+ "segments": []
+}

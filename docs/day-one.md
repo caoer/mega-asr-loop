@@ -48,7 +48,8 @@ uv run mega-asr-loop config init         # ~/.config/mega-asr-loop/config.toml a
 Fill it in from `examples/config.toml`, which shows every key for a fictional user:
 
 - **sources**: where your recordings are. `folder` reads `<name>.wav` + `<name>.txt` (a `YYYYMMDD` name prefix is
-  the day); `megavoice` reads its store (docs/megavoice.md); `spokenly` reads Spokenly's history.
+  the day); `megavoice` reads its store (docs/megavoice.md); `spokenly` reads Spokenly's history; `superwhisper`
+  reads Superwhisper's recordings folder (docs/record.md § Superwhisper, including its iCloud `--materialize`).
 - **engines**: the recognizers to measure. Local ones need their runtime (docs/engines.md). A cloud engine needs
   `cloud = true` and a `ceiling_hours` (docs/privacy.md). For a first local engine, reuse the demo's: copy the
   `[engine.sensevoice]` table from `~/.local/share/mega-asr-loop/demo/config.toml` (its model is already

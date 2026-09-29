@@ -84,7 +84,7 @@ def voters(row, engines=()):
     out = {}
     for o in row.get("outputs") or []:
         text = o.get("text") if o.get("text") is not None else o.get("text_raw")
-        if o.get("error") or text is None or (engines and o.get("engine") not in engines):
+        if o.get("error") or o.get("postprocessed") or text is None or (engines and o.get("engine") not in engines):
             continue
         out[o.get("engine") or "?"] = text
     return out

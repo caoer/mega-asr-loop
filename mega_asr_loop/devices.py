@@ -21,7 +21,7 @@ RULE_FIELDS = ("peak_dbfs", "rms_dbfs", "clip_n", "clip_runs", "speech_s", "spee
                "noise_dbfs", "snr_db", "bw_edge_hz", "hf_db", "srmr")
 OPS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge}
 CLAUSE = re.compile(r"([a-z_]+)\s*(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?)")
-ROOT_KEY = {"megavoice": "store", "spokenly": "history", "folder": "path"}
+ROOT_KEY = {"megavoice": "store", "spokenly": "history", "folder": "path", "superwhisper": "path"}
 
 
 def parse_rule(text):

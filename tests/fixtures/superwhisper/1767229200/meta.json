@@ -1,0 +1,18 @@
+{
+ "appVersion": "1.44.0",
+ "languageSelected": "en",
+ "datetime": "2026-01-01T09:00:00",
+ "duration": 2500,
+ "modelName": "Ultra V3 Turbo",
+ "modeName": "Default",
+ "recordingDevice": "",
+ "rawResult": "remind me to water the ferns",
+ "result": "remind me to water the ferns",
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 2.4,
+   "text": "remind me to water the ferns"
+  }
+ ]
+}

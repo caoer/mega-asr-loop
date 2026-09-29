@@ -138,7 +138,7 @@ def test_a_v1_store_refuses_every_other_verb(tmp_path, capsys):
     ({"id": "mv:1", "v": 2, "qualty": {}}, "unknown field(s) qualty"),
     ({"id": "mv:1"}, "no v (a schema-1 row"),
     ({"id": "mv:1", "v": 3}, "v must be 2"),
-    ({"id": "sw:1", "v": 2}, "take id must be"),
+    ({"id": "xx:1", "v": 2}, "take id must be"),
 ])
 def test_a_v2_store_refuses_an_unknown_field_or_version(tmp_path, line, msg):
     R.merge(tmp_path, [])
@@ -148,9 +148,10 @@ def test_a_v2_store_refuses_an_unknown_field_or_version(tmp_path, line, msg):
 
 
 def test_a_registered_kind_admits_its_ids(monkeypatch):
-    assert not R.take_id_ok("sw:1733000000")
-    monkeypatch.setitem(R.ID_KINDS, "superwhisper", "sw")
     assert R.take_id_ok("sw:1733000000")
+    assert not R.take_id_ok("xx:1733000000")
+    monkeypatch.setitem(R.ID_KINDS, "another", "xx")
+    assert R.take_id_ok("xx:1733000000")
 
 
 def lab(target, text, tier, **kw):

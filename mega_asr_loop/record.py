@@ -33,7 +33,7 @@ FIELDS_V1 = ("id", "source", "audio", "device", "quality", "lang", "outputs", "r
              "split", "selection", "flags")
 FIELDS = FIELDS_V1 + ("v",)
 # A take id is <prefix>:<id>, the prefix registered by its source kind; a new source adds its kind here.
-ID_KINDS = {"megavoice": "mv", "spokenly": "sp", "folder": "dir"}
+ID_KINDS = {"megavoice": "mv", "spokenly": "sp", "folder": "dir", "superwhisper": "sw"}
 OUTPUT_KEY = ("engine", "model", "kind", "path", "config_sha")
 
 SEGMENT_FIELDS = ("id", "take", "n", "start_s", "end_s", "dur_s", "category", "origin", "cut", "wav", "sha256",

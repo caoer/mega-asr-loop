@@ -1,7 +1,8 @@
 """Splits: `dev` or `heldout`, assigned once per take by a hash rule and never moved.
 
 The rule depends on the source kind (decision 8):
-  spokenly   the whole day goes to one side: heldout when sha256("<salt>:<YYYY-MM-DD>") < fraction, so a
+  spokenly, superwhisper
+             the whole day goes to one side: heldout when sha256("<salt>:<YYYY-MM-DD>") < fraction, so a
              re-dictation minutes after a bad take cannot straddle the two (scripts/spokenly's rule);
   folder     the same by day when the name carries one, else by the take;
   megavoice  stratified by (day, the engine that delivered): in each stratum the takes are ordered by
@@ -18,7 +19,7 @@ from collections import Counter, defaultdict
 from . import record as R
 from . import report as P
 
-UNIT = {"spokenly": "day", "folder": "day", "megavoice": "day-engine"}
+UNIT = {"spokenly": "day", "folder": "day", "megavoice": "day-engine", "superwhisper": "day"}
 
 
 class SplitRuleChanged(Exception):
