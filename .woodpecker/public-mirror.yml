@@ -1,0 +1,52 @@
+# pubmirror: check on every push, publish on an approved manual run.
+#
+# The image is pubmirror's publisher image, pinned by digest. Its registry is
+# the forge this pipeline runs on; the reference is built from the pipeline's
+# own environment, so this public file names no host.
+#
+# Secrets:
+#   pubmirror_denylist     the denylist text; events push, pull_request, manual
+#   pubmirror_deploy_key   the public repository's deploy key; event manual only,
+#                          limited to this image
+#
+# The deploy key reaches the publish step only: CI withholds an image-limited
+# secret from any step that has commands, and the image's entrypoint is
+# `pubmirror publish`, which refuses anything but an approved commit on main.
+
+labels:
+  backend: docker # never the host-local backend: the key stays in a container
+
+when:
+  - event: [push, pull_request, manual]
+
+clone:
+  - name: clone
+    image: docker.io/woodpeckerci/plugin-git:2.9.2
+    settings:
+      partial: false # every object local: check and publish read git objects
+      depth: 0
+      tags: false
+
+steps:
+  - name: check
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:d4e56760cf9d6b08bff7fbbedfaaff308ee0cef19a7a982f7a0d6bceae8fa8f3
+    environment:
+      DENYLIST:
+        from_secret: pubmirror_denylist
+    commands:
+      - printf '%s\n' "$DENYLIST" > /tmp/denylist
+      - PUBMIRROR_DENYLIST=/tmp/denylist pubmirror check --commit "$CI_COMMIT_SHA"
+
+  # A manual run with the variable PUBMIRROR_APPROVE=X:H:D, X, H and D as
+  # `pubmirror stage --commit X` printed them.
+  - name: publish
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:d4e56760cf9d6b08bff7fbbedfaaff308ee0cef19a7a982f7a0d6bceae8fa8f3
+    depends_on: [check]
+    when:
+      - event: manual
+        evaluate: 'PUBMIRROR_APPROVE != ""'
+    settings:
+      deploy_key:
+        from_secret: pubmirror_deploy_key
+      denylist:
+        from_secret: pubmirror_denylist
