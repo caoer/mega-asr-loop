@@ -53,7 +53,8 @@ SCHEMA = {
     "calibrate": {"dev": ("int", 100), "heldout": ("int", 50), "floor": ("num", 0.10), "seed": ("str", "calib-v1"),
                   "batch": ("int", 30), "review_dev": ("int", 30), "review_heldout": ("int", 10),
                   "force": ("strs", []), "context_chars": ("int", 1200)},
-    "private": {"tokens": ("strs", []), "tokens_file": ("path", "")},
+    "private": {"tokens": ("strs", []), "tokens_file": ("path", ""),
+                "public": ("strs", [])},  # strings the owner has published; only the exact string passes
     "segment": {"asrbench": ("path", "")},  # "": $MEGA_ASR_ASRBENCH, else asrbench on PATH
 }
 

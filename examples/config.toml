@@ -124,3 +124,4 @@ context_chars = 1200   # the tail of the conversation turn a take answered, show
 [private]       # what `check private` refuses in the repo: your names, hosts, handles
 tokens = []            # e.g. ["Alex Chen", "陈亚力", "alex-mbp"]
 tokens_file = ""
+public = []            # strings you have published that hold a token, e.g. your commit author

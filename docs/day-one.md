@@ -143,3 +143,6 @@ repo. Before a commit to a fork, `uv run mega-asr-loop check private` must be cl
 ```bash
 if uv run mega-asr-loop check private; then git commit ...; fi
 ```
+
+A string you have published that holds a token, such as your commit author, goes in `[private] public`: only that
+exact string passes, and the token anywhere else still hits.

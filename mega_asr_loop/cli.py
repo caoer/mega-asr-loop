@@ -46,14 +46,15 @@ def cmd_config(a):
 
 
 def cmd_check(a):
-    tokens = []
+    tokens, public = [], []
     path = C.config_path(a.config)
     if path.exists():
-        tokens = C.private_tokens(_load(a))
+        cfg = _load(a)
+        tokens, public = C.private_tokens(cfg), cfg["private"]["public"]
     else:
         print(f"note: no profile at {path}; checking without a private token list")
     try:
-        hits = private.scan(Path(a.repo), tokens)
+        hits = private.scan(Path(a.repo), tokens, public)
     except Exception as e:  # not a git repo, git missing
         sys.exit(f"check private: {a.repo}: {e}")
     for f, n, kind, m in hits:
