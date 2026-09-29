@@ -132,7 +132,7 @@ def run(cfg, name, rows=None, variant=BASE, yes=False, workers=None, force=False
         o = {"engine": name, "model": desc["model"], "kind": kind, "path": out.get("path"), "config_sha": sha,
              "variant": variant.name, "text_raw": out.get("text_raw"), "text": out.get("text"),
              "at": out.get("at") or _now(), "latency_ms": out.get("latency_ms"), "error": out.get("error")}
-        o.update({k: v for k, v in out.items() if k.startswith("source_") or k == "gate"})
+        o.update({k: v for k, v in out.items() if k.startswith("source_") or k in ("gate", "segments")})
         hyps.append({"id": rid, "audio_sha": byid[rid]["audio"]["sha256"], "output": o})
         with lock:
             counts["failed" if o["error"] else "decoded"] += 1

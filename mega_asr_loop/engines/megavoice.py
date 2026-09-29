@@ -6,7 +6,8 @@ two processes sharing one corrupt it. The WAVs go in as `t000000.wav`... links, 
 text comes back as `-out/<name>.txt` and the stdout row, and the log line `session: recording <ts>; target locked:
 replay <name>` maps the replay's own take back to the row, for its `.raw.txt`. Vocabulary files are read from
 `$XDG_CONFIG_HOME/megavoice/`, so a decode runs with XDG_CONFIG_HOME at a copy of the variant's files. The live
-app is never touched: replay does not talk to the running agent.
+app is never touched: replay does not talk to the running agent. `-chunks` has replay write each take's chunks
+(`<name>/chunks.tsv`: sample offsets, both edge reasons, raw and final text), kept on the output as `segments`.
 """
 import datetime
 import hashlib
@@ -197,8 +198,8 @@ class Megavoice(Engine):
             raise errors[0]
 
     def _replay(self, d, part, names, argv, env, whole_max, emit):
-        data, out, inp = d / "data", d / "out", d / "in"
-        for x in (data, Path(str(data) + "-chunks"), out, inp):
+        data, out, inp, chunks = d / "data", d / "out", d / "in", d / "chunks"
+        for x in (data, Path(str(data) + "-chunks"), out, inp, chunks):
             shutil.rmtree(x, ignore_errors=True)  # a killed run's leftovers: resume is by id, not replay's recovery
         out.mkdir(parents=True)
         inp.mkdir(parents=True)
@@ -214,7 +215,8 @@ class Megavoice(Engine):
             return "whole" if ((r.get("audio") or {}).get("dur_s") or 0) <= whole_max else "chunked"
 
         with open(logp, "w") as log:
-            p = subprocess.Popen(argv + ["-data", str(data), "-out", str(out)] + [str(inp / f"{a}.wav") for a in alias],
+            p = subprocess.Popen(argv + ["-data", str(data), "-out", str(out), "-chunks", str(chunks)]
+                                 + [str(inp / f"{a}.wav") for a in alias],
                                  stdout=subprocess.PIPE, stderr=log, text=True, env=env)
             for line in p.stdout:
                 f = line.rstrip("\n").split("\t", 4)
@@ -228,7 +230,7 @@ class Megavoice(Engine):
                 emit(r["id"], {"text": text, "text_raw": self._raw(logp, data, name), "path": path(r),
                                "latency_ms": None if after == "-" else round(float(after) * 1000),
                                "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-                               "error": None})
+                               "error": None, "segments": self._chunks(chunks / name)})
                 done.add(name)
             rc = p.wait()
         if len(done) < len(alias):
@@ -240,6 +242,27 @@ class Megavoice(Engine):
         shutil.rmtree(data, ignore_errors=True)  # the replay's copies of the audio
         shutil.rmtree(Path(str(data) + "-chunks"), ignore_errors=True)
         shutil.rmtree(inp, ignore_errors=True)
+        shutil.rmtree(chunks, ignore_errors=True)
+
+    @staticmethod
+    def _chunks(d):
+        """The take's chunks as replay -chunks wrote them; None when it wrote none (a streaming or too-short take)."""
+        from ..segment import RATE, category
+        p = d / "chunks.tsv"
+        if not p.is_file():
+            return None
+        lines = p.read_text(encoding="utf-8").splitlines()
+        head = lines[0].split("\t")
+        out = []
+        for n, ln in enumerate(lines[1:], 1):
+            c = dict(zip(head, ln.split("\t")))
+            start, end = int(c["start"]), int(c["end"])
+            out.append({"n": n, "start_s": start / RATE, "end_s": end / RATE,
+                        "category": category(c["start_reason"], c["end_reason"]),
+                        "origin": {"start": c["start_reason"], "end": c["end_reason"]},
+                        "text_raw": c.get("raw", ""), "text": c.get("text", "")})
+        shutil.rmtree(d, ignore_errors=True)  # the chunk WAVs: copies of the take's audio
+        return out
 
     @staticmethod
     def _raw(logp, data, name):

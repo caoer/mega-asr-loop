@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""A stand-in for megavoice: `[--config F] [--set k=v]... config show | replay [-data D] [-out O] WAV...`.
+"""A stand-in for megavoice: `[--config F] [--set k=v]... config show | version | replay [-data D] [-out O] [-chunks C]
+WAV...`.
 
 `config show` prints the effective settings as TOML (defaults, then the file, then the sets), as megavoice does.
 `replay` writes each WAV as a take in D (`<ts>.wav`, `.txt`, `.raw.txt`), logs megavoice's lines to stderr
 (`session: recording <ts>; target locked: replay <name>`), writes O/<name>.txt and prints megavoice's stdout rows.
 The text is `<engine>:<first 8 hex of the WAV's sha256>`, the raw text `raw <engine>:<...>`, so a test can tell
-which take got which answer. $FAKE_MEGAVOICE_LOG, when set, gets one JSON line per call; $FAKE_MEGAVOICE_FAIL_AFTER=N
+which take got which answer. `version` prints `chunker<TAB>$FAKE_MEGAVOICE_CHUNKER` (default 1). With -chunks, a take
+of take.whole_max or less is one chunk (edges whole, the take's text); a longer one is two halves (start|pause,
+pause|tail) with texts `<engine>:<...>:1` and `:2`, and the take's text is their join. $FAKE_MEGAVOICE_LOG, when set, gets one JSON line per call; $FAKE_MEGAVOICE_FAIL_AFTER=N
 makes replay exit 1 after N takes.
 """
 import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
+import struct
 import sys
 import tomllib
+from pathlib import Path
 
 DEFAULTS = {"asr": {"engine": "funasr", "funasr": {"root": "/opt/funasr", "llm": "", "mode": "resident"},
                     "doubao": {"two_pass": True, "ddc": True, "hotwords": True}},
@@ -94,9 +100,24 @@ if cmd == "config" and rest == ["show"]:
     print("\n".join(toml(eff)))
     sys.exit(0)
 
+if cmd == "version":
+    log(call)
+    print(f"chunker\t{os.environ.get('FAKE_MEGAVOICE_CHUNKER') or '1'}\nrevision\tfake")
+    sys.exit(0)
+
+
+def seconds(d):
+    return sum(float(a) * {"h": 3600, "m": 60, "s": 1, "ms": 1e-3}[b] for a, b in re.findall(r"([\d.]+)(ms|h|m|s)", d))
+
+
+def save(path, pcm):
+    path.write_bytes(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVE" + b"fmt " + struct.pack(
+        "<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
+
+
 if cmd != "replay":
     sys.exit(f"fake-megavoice: {cmd} is not faked")
-data = out = None
+data = out = chunks = None
 wavs = []
 while rest:
     a = rest.pop(0)
@@ -104,9 +125,11 @@ while rest:
         data = rest.pop(0)
     elif a == "-out":
         out = rest.pop(0)
+    elif a == "-chunks":
+        chunks = rest.pop(0)
     else:
         wavs.append(a)
-call.update(data=data, out=out, wavs=[os.path.basename(w) for w in wavs])
+call.update(data=data, out=out, chunks=chunks, wavs=[os.path.basename(w) for w in wavs])
 log(call)
 os.makedirs(data, exist_ok=True)
 if out:
@@ -125,6 +148,24 @@ for i, w in enumerate(wavs):
     shutil.copyfile(w, os.path.join(data, ts + ".wav"))
     sha8 = hashlib.sha256(open(w, "rb").read()).hexdigest()[:8]
     text, raw = f"{engine}:{sha8}", f"raw {engine}:{sha8}"
+    if chunks:
+        b = open(w, "rb").read()
+        at = b.index(b"data") + 8
+        pcm = b[at:at + struct.unpack("<I", b[at - 4:at])[0]]
+        n = len(pcm) // 2
+        if n <= seconds(str(eff["take"]["whole_max"])) * 16000:
+            parts = [(0, n, "whole", "whole", raw, text)]
+        else:
+            parts = [(0, n // 2, "start", "pause", raw + ":1", text + ":1"),
+                     (n // 2, n, "pause", "tail", raw + ":2", text + ":2")]
+            text, raw = " ".join(p[5] for p in parts), " ".join(p[4] for p in parts)
+        cd = os.path.join(chunks, name)
+        os.makedirs(cd, exist_ok=True)
+        rows = ["chunk\tstart\tend\tstart_s\tend_s\tlen_s\tstart_reason\tend_reason\traw\ttext"]
+        for k, (a, z, e0, e1, r, t) in enumerate(parts, 1):
+            save(Path(cd) / f"chunk-{k:03d}.wav", pcm[2 * a:2 * z])
+            rows.append(f"chunk-{k:03d}.wav\t{a}\t{z}\t{a / 16000:.2f}\t{z / 16000:.2f}\t{(z - a) / 16000:.2f}\t{e0}\t{e1}\t{r}\t{t}")
+        Path(cd, "chunks.tsv").write_text("\n".join(rows) + "\n")
     with open(os.path.join(data, ts + ".raw.txt"), "w") as f:
         f.write(raw + "\n")
     with open(os.path.join(data, ts + ".txt"), "w") as f:

@@ -1,0 +1,5 @@
+chunk	start	end	start_s	end_s	len_s	start_reason	end_reason	reason
+chunk-001.wav	0	119360	0.00	7.46	7.46	start	pause	pause 1900 ms
+chunk-002.wav	119360	568640	7.46	35.54	28.08	pause	max	max, quietest block -29.4 dBFS
+chunk-003.wav	568640	923200	35.54	57.70	22.16	max	pause	pause 1900 ms
+chunk-004.wav	923200	1200000	57.70	75.00	17.30	pause	tail	tail

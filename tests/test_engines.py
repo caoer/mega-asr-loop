@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sys
@@ -9,6 +10,7 @@ from fakewav import write_wav
 from mega_asr_loop import cli
 from mega_asr_loop import config as C
 from mega_asr_loop import engines as E
+from mega_asr_loop import join as J
 from mega_asr_loop import record as R
 from mega_asr_loop import sources
 from mega_asr_loop.engines.base import Variant, config_sha
@@ -72,7 +74,6 @@ ceiling_hours = 0.001
 [engine.cli]
 kind = "funasr-cli"
 root = "{root}"
-whole_max = 2.5
 [engine.rec]
 kind = "recorded"
 engine = "user"
@@ -114,6 +115,27 @@ def test_megavoice_one_replay_dir_per_process_and_ids_mapped_back(tmp_path, env)
         assert (o["path"], o["model"], o["variant"], o["config_sha"]) == ("whole", "qwen3-0.6b-q8_0.gguf", "base",
                                                                          s["config_sha"])
         assert o["latency_ms"] == 350
+        assert o["segments"] == [{"n": 1, "start_s": 0.0, "end_s": r["audio"]["dur_s"], "category": "whole",
+                                  "origin": {"start": "whole", "end": "whole"}, "text_raw": o["text_raw"],
+                                  "text": o["text"]}]
+    assert all(c["chunks"] and not Path(c["chunks"]).exists() for c in reps)  # the chunk WAVs are gone too
+
+
+def test_megavoice_keeps_each_chunk(tmp_path, env):
+    live = tmp_path / "megavoice.toml"
+    live.write_text('[take]\nwhole_max = "2.5s"\n')
+    env["engine"]["fa"]["config"] = str(live)
+    E.run(env, "fa")
+    for r in store(env).values():
+        (o,) = decoded(r, "fa")
+        if r["audio"]["dur_s"] <= 2.5:
+            assert [x["category"] for x in o["segments"]] == ["whole"]
+            continue
+        half = int(r["audio"]["dur_s"] * 16000) // 2 / 16000
+        assert [(x["start_s"], x["end_s"], x["category"], x["origin"]) for x in o["segments"]] == [
+            (0.0, half, "chunk-pause", {"start": "start", "end": "pause"}),
+            (half, r["audio"]["dur_s"], "tail", {"start": "pause", "end": "tail"})]
+        assert o["text"] == J.join(x["text"] for x in o["segments"]) and o["path"] == "chunked"
 
 
 def test_config_sha_changes_with_a_vocabulary_file(tmp_path, env):
@@ -184,17 +206,29 @@ def test_megavoice_not_installed_is_unavailable(env):
         E.run(env, "fa")
 
 
-def test_funasr_cli_resident(tmp_path, env):
+def test_funasr_cli_decodes_the_runtimes_segments(tmp_path, env):
+    live = tmp_path / "megavoice.toml"  # the runtime's constants: whole up to 2.5 s, chunks of at most 1 s
+    live.write_text('[take]\nwhole_max = "2.5s"\nchunk_max = "1s"\n')
+    env["engine"]["fa"]["config"] = str(live)
     s = E.run(env, "cli")
     assert (s["decoded"], s["model"]) == (4, "qwen3-0.6b-q8_0.gguf")
     starts = [c for c in calls(tmp_path, "engine.log") if "argv" in c]
     assert len(starts) == 1 and starts[0]["argv"][-2:] == ["--hotwords-cjk", "--serve"]
+    reqs = sorted((c["wav"], c["whole"]) for c in calls(tmp_path, "engine.log") if "wav" in c)
+    segs = R.load_segments(env["profile"]["data"])  # the segment step ran first
+    assert reqs == sorted((Path(x["wav"]).name, x["category"] == "whole") for x in segs.values())
+    assert len(reqs) == 1 + 1 + 3 + 4  # whole: one window, no VAD; each chunk with the CLI's VAD
     for r in store(env).values():
         (o,) = decoded(r, "cli")
-        sha8 = r["audio"]["sha256"][:8]
+        mine = sorted((x for x in segs.values() if x["take"] == r["id"]), key=lambda x: x["n"])
         whole = r["audio"]["dur_s"] <= 2.5
         assert o["path"] == ("whole" if whole else "chunked")
-        assert o["text"] == f"fake {sha8}" + (" whole" if whole else "") + " hw=Nimbus, Orbitly"
+        assert [x["category"] == "whole" for x in mine] == [whole] * len(mine)
+        assert [x["segment"] for x in o["segments"]] == [x["id"] for x in mine]
+        for x, seg in zip(o["segments"], mine):
+            sha8 = hashlib.sha256(Path(seg["wav"]).read_bytes()).hexdigest()[:8]
+            assert x["text"] == f"fake {sha8}" + (" whole" if whole else "") + " hw=Nimbus, Orbitly"
+        assert o["text"] == J.join(x["text"] for x in o["segments"])
         assert o["text_raw"].startswith("[breath] fake")
 
 

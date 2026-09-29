@@ -79,6 +79,9 @@ salt = "v1"
 heldout = 0.30
 # salt_spokenly = "v1"   # per source kind (megavoice, spokenly, folder): salt_<kind> / heldout_<kind>
 
+[segment]       # the runtime's own cutter (docs/dataset.md § segments.jsonl)
+asrbench = ""          # mega-asr's asrbench binary; "" = $MEGA_ASR_ASRBENCH, else asrbench on PATH
+
 [annotator]     # optional: a command that reads a packet on stdin and writes JSONL on stdout
 command = ""
 

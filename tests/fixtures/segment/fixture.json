@@ -1,0 +1,28 @@
+{
+ "generated_by": "tests/make_segment_fixture.py",
+ "asrbench": {
+  "chunker": "1",
+  "revision": "7ce11db4ea0c8534e7e4031eeae2cf1bd48caf82"
+ },
+ "constants": {
+  "whole_max_s": 60.0,
+  "pause_ms": 1900,
+  "max_s": 30.0,
+  "min_s": 3.0,
+  "margin_db": 8.0
+ },
+ "takes": {
+  "whole-trimmed": {
+   "pcm_sha256": "f417f0b34ad7c61edd0f696d992128aaf5d73d68dcaed96e383d7bebb11d9635",
+   "samples": 177600
+  },
+  "whole-60s": {
+   "pcm_sha256": "09405bde59f2f0c0b972c90a9a1832d48fea62787911581bb698823d9abe70b8",
+   "samples": 960000
+  },
+  "long-pause-max-tail": {
+   "pcm_sha256": "6828c00a695b1d348843843e7f96d7ef476b7a6393fc1c5fcdcf4d8a87c5bf41",
+   "samples": 1200000
+  }
+ }
+}

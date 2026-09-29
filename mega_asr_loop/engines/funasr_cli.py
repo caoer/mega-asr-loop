@@ -2,9 +2,11 @@
 
 The protocol is megavoice's: one `wav<TAB>hotwords[<TAB>whole]` line in, one text line out on stdout; `[ready]` on
 stderr once the models are loaded, a `[stage]` line for a file it transcribed and `[done]` after each reply. A take
-of whole_max seconds or less is decoded as one window (`whole`); a longer one is cut by the CLI's VAD (`chunked`).
-The engine sees the model's own text; it applies no corrections table (megavoice does, after it). A process that
-dies mid-request is restarted once and the take re-sent.
+is decoded as megavoice decodes it, segment by segment of the store's `segment` step (cut there first when it has
+none): a `whole` segment is the take's trimmed window, sent with `whole` (no VAD); a longer take's chunks are sent
+one by one with the CLI's VAD on, and their texts joined by megavoice's `session.Join`. The output keeps each
+segment's text. The engine sees the model's own text; it applies no corrections table (megavoice does, after it). A
+process that dies mid-request is restarted once and the segment re-sent.
 """
 import os
 import queue
@@ -13,6 +15,7 @@ import subprocess
 import threading
 import time
 
+from .. import join as J
 from .base import BASE, Engine, EngineError, Unavailable, file_id, file_sha, read_hotwords, vocabulary
 
 READY_S = 60
@@ -145,23 +148,41 @@ class FunASRCLI(Engine):
             a += ["--llm-threads", str(e["llm_threads"])]
         return a
 
+    def plan(self):
+        """The segment step's cut (mega_asr_loop/segment.py), resolved once per engine."""
+        from .. import segment as S
+        if not hasattr(self, "_plan"):
+            try:
+                self._plan = S.resolve(self.cfg)
+            except S.SegmentError as e:
+                raise Unavailable(f"engine {self.name}: {e}") from None
+        return self._plan
+
+    def whole_max(self):
+        from .. import segment as S
+        return S.constants(self.cfg)[0]["whole_max_s"]
+
     def describe(self, variant=BASE):
         return {"name": self.name, "kind": self.kind, "model": os.path.basename(self.paths(variant)["llm"]),
-                "cloud": False, "hotwords": True, "whole_window": self.ecfg["whole_max"] > 0,
-                "applies_corrections": False}
+                "cloud": False, "hotwords": True, "whole_window": self.whole_max() > 0, "applies_corrections": False}
 
     def config(self, variant=BASE):
         hot = vocabulary(self.cfg, variant)["hotwords"]
         return {"kind": self.kind, "argv": self.argv(variant),
                 "files": {k: file_id(v) for k, v in self.paths(variant).items()},
-                "whole_max": self.ecfg["whole_max"], "hotwords": file_sha(hot), "set": variant.describe()["set"]}
+                "cut": self.plan()["rule"], "hotwords": file_sha(hot), "set": variant.describe()["set"]}
 
     def decode(self, rows, variant, work, emit, workers=1):
+        from .. import segment as S
         argv = self.argv(variant)
         hw = ", ".join(read_hotwords(vocabulary(self.cfg, variant)["hotwords"]))
         hw = hw.replace("\t", " ").replace("\n", " ").replace("\r", " ")
         n = max(1, workers or self.ecfg.get("parallel") or 1)
         os.makedirs(work, mode=0o700, exist_ok=True)
+        try:
+            segs, _ = S.ensure(self.cfg, rows, self.plan(), workers=n)
+        except S.SegmentError as e:
+            raise EngineError(f"engine {self.name}: {e}") from None
 
         def one(k, part):
             done = set()
@@ -175,12 +196,12 @@ class FunASRCLI(Engine):
                 try:
                     res.start()
                     for r in part:
-                        self._one(res, r, hw, em)
+                        self._one(res, r, segs.get(r["id"]), hw, em)
                 except EngineError as e:
                     for r in part:
                         if r["id"] not in done:
-                            emit(r["id"], {"text": None, "text_raw": None, "path": self._path(r),
-                                           "latency_ms": None, "error": str(e)})
+                            emit(r["id"], {"text": None, "text_raw": None, "path": None, "latency_ms": None,
+                                           "error": str(e)})
                 finally:
                     res.stop()
 
@@ -190,17 +211,9 @@ class FunASRCLI(Engine):
         for t in threads:
             t.join()
 
-    def _path(self, r):
-        return "whole" if ((r.get("audio") or {}).get("dur_s") or 0) <= self.ecfg["whole_max"] else "chunked"
-
-    def _one(self, res, r, hw, emit):
-        wav = os.path.abspath(r["source"]["wav"])
-        dur = (r.get("audio") or {}).get("dur_s") or 0
-        whole = self._path(r) == "whole"
-        out = {"path": self._path(r), "latency_ms": None}
-        if any(c in wav for c in "\t\n\r"):
-            emit(r["id"], {**out, "text": None, "text_raw": None, "error": "the WAV path has a tab or newline"})
-            return
+    @staticmethod
+    def _request(res, wav, hw, whole, dur, rid):
+        """(reply, why, ms) for one segment WAV; a dead process is restarted once and the segment re-sent."""
         req = f"{wav}\t{hw}" + ("\twhole" if whole else "") + "\n"
         for attempt in (0, 1):
             t0 = time.monotonic()
@@ -210,12 +223,29 @@ class FunASRCLI(Engine):
                 res.stop()
                 if attempt:
                     raise
-                res.log.write(f"# {e}; restarting and re-sending {r['id']}\n")
+                res.log.write(f"# {e}; restarting and re-sending {rid}\n")
                 res.start()
                 continue
-            ms = round((time.monotonic() - t0) * 1000)
-            if why is not None:
-                emit(r["id"], {**out, "text": None, "text_raw": None, "latency_ms": ms, "error": why})
-            else:
-                emit(r["id"], {**out, "text": clean(reply), "text_raw": reply, "latency_ms": ms, "error": None})
+            return reply, why, round((time.monotonic() - t0) * 1000)
+
+    def _one(self, res, r, segs, hw, emit):
+        if not segs:
+            emit(r["id"], {"text": None, "text_raw": None, "path": None, "latency_ms": None,
+                           "error": "no segments: the take's audio is not readable"})
             return
+        path = "whole" if len(segs) == 1 and segs[0]["category"] == "whole" else "chunked"
+        bad = [s["wav"] for s in segs if any(c in s["wav"] for c in "\t\n\r")]
+        if bad:
+            emit(r["id"], {"text": None, "text_raw": None, "path": path, "latency_ms": None,
+                           "error": f"a segment WAV path has a tab or newline: {bad[0]}"})
+            return
+        out = []
+        for s in segs:
+            reply, why, ms = self._request(res, s["wav"], hw, s["category"] == "whole", s["dur_s"], r["id"])
+            out.append({"segment": s["id"], "n": s["n"], "start_s": s["start_s"], "end_s": s["end_s"],
+                        "category": s["category"], "origin": s["origin"], "text_raw": reply,
+                        "text": None if why is not None else clean(reply), "latency_ms": ms, "error": why})
+        err = next((f"segment {x['n']}: {x['error']}" for x in out if x["error"]), None)
+        emit(r["id"], {"path": path, "latency_ms": sum(x["latency_ms"] for x in out), "error": err,
+                       "text": None if err else J.join(x["text"] for x in out),
+                       "text_raw": None if err else J.join(x["text_raw"] for x in out), "segments": out})

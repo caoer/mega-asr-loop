@@ -454,6 +454,30 @@ def cmd_migrate(a):
     return 0
 
 
+def cmd_segment(a):
+    from . import segment as S
+    cfg = _load(a)
+    C.ensure_data_root(cfg["profile"]["data"])
+    try:
+        s = S.run(cfg, ids=a.id, asrbench_spec=a.asrbench, workers=a.workers)
+    except S.SegmentError as e:
+        sys.exit(str(e))
+    for n in s["notes"]:
+        print(n)
+    for w in s["warnings"]:
+        print(f"warning: {w}")
+    c = s["constants"]
+    print(f"segment: rule {s['rule']} ({s['from']}: whole {c['whole_max_s']:g} s, pause {c['pause_ms']} ms, max "
+          f"{c['max_s']:g} s; chunker {s['chunker']}): {s['takes']} take(s), {s['cut']} cut, {s['cached']} already "
+          f"cut; {s['added']} segment(s) added, {s['superseded']} superseded")
+    print("  " + (", ".join(f"{k} {v}" for k, v in sorted(s["by_category"].items())) or "no segments"))
+    if s["unreadable"]:
+        print(f"  {s['unreadable']} take(s) without readable audio")
+    for i in s["missing"]:
+        print(f"note: {i}: not in the store")
+    return 0
+
+
 def cmd_labels(a):
     from . import labels as L
     cfg = _load(a)
@@ -628,6 +652,13 @@ def build_parser():
     p.add_argument("--import-recipe", action="append", metavar="DIR",
                    help="a recipe data dir (segments.jsonl, train/valid.jsonl, decisions.jsonl) to import (repeatable)")
     p.set_defaults(fn=cmd_migrate)
+
+    p = sub.add_parser("segment", help="cut every take as megavoice's runtime does (asrbench split -whole at the "
+                                       "take.* constants); write segments.jsonl")
+    p.add_argument("--id", action="append", help="only this take id (repeatable)")
+    p.add_argument("--asrbench", help="mega-asr's asrbench (default [segment] asrbench, $MEGA_ASR_ASRBENCH, PATH)")
+    p.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1), help="parallel cuts (default 8)")
+    p.set_defaults(fn=cmd_segment)
 
     p = sub.add_parser("labels", help="resolve: write every take's reference view from labels.jsonl")
     p.add_argument("action", choices=["resolve"])

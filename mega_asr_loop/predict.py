@@ -144,7 +144,7 @@ def decode_path(eng, variant=BASE):
     if eng.kind == "megavoice":
         out["whole_max_s"] = float(eng.whole_max(eng.effective(variant)))
     elif eng.kind == "funasr-cli":
-        out["whole_max_s"] = float(eng.ecfg["whole_max"])
+        out["whole_max_s"] = float(eng.whole_max())
     return out
 
 

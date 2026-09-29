@@ -53,6 +53,7 @@ SCHEMA = {
                   "batch": ("int", 30), "review_dev": ("int", 30), "review_heldout": ("int", 10),
                   "force": ("strs", []), "context_chars": ("int", 1200)},
     "private": {"tokens": ("strs", []), "tokens_file": ("path", "")},
+    "segment": {"asrbench": ("path", "")},  # "": $MEGA_ASR_ASRBENCH, else asrbench on PATH
 }
 
 SOURCE_KINDS = {
@@ -72,7 +73,7 @@ ENGINE_KINDS = {
                   "parallel": ("int", 1)},
     "funasr-cli": {"root": ("path", REQUIRED), "llm": ("path", ""), "gpu": ("int", 0), "enc_gpu": ("bool", False),
                    "vad_gpu": ("bool", False), "threads": ("int", 0), "llm_threads": ("int", 0),
-                   "whole_max": ("num", 60.0), "parallel": ("int", 1)},
+                   "parallel": ("int", 1)},
     "recorded": {"engine": ("str", ""), "model": ("str", "")},
     "whisper-cpp": {"bin": ("str", "whisper-server"), "model": ("path", REQUIRED), "language": ("str", ""),
                     "flags": ("str", ""), **SERVED},
@@ -361,6 +362,8 @@ def check(cfg):
             need(f"vocabulary.{k}", cfg["vocabulary"][k], isdir=False)
     if cfg["private"]["tokens_file"]:
         need("private.tokens_file", cfg["private"]["tokens_file"], isdir=False)
+    if cfg["segment"]["asrbench"]:
+        need("segment.asrbench", cfg["segment"]["asrbench"], isdir=False)
     for name, e in cfg["engine"].items():
         where = f"engine.{name} ({e['kind']})"
         if e["kind"] == "funasr-cli":

@@ -115,7 +115,9 @@ def cut_label(text, hyps):
 
 class Serve:
     """One `llama-funasr-cli --serve` (runtime/funasr-cli-serve.patch): a
-    request line "<wav>\\t" (no hotwords), one reply line of text."""
+    request line "<wav>\\t" (no hotwords), plus "\\twhole" for a whole
+    segment (one window, no VAD, as megavoice decodes a take of up to
+    take.whole_max), one reply line of text."""
 
     def __init__(self, root, gpu=True):
         m = lambda f: str(Path(root) / "models" / f)
@@ -133,8 +135,8 @@ class Serve:
         # drain stderr in the background so the process never blocks on it
         threading.Thread(target=lambda: [None for _ in self.p.stderr], daemon=True).start()
 
-    def __call__(self, wav):
-        self.p.stdin.write(f"{wav}\t\n")
+    def __call__(self, wav, whole=False):
+        self.p.stdin.write(f"{wav}\t" + ("\twhole" if whole else "") + "\n")
         self.p.stdin.flush()
         line = self.p.stdout.readline()
         if not line:
@@ -230,7 +232,8 @@ def main():
             to_pcm(c["audio"], whole)
             dur = wav_seconds(whole)
             audio_s += dur
-            if dur <= args.whole:
+            is_whole = dur <= args.whole
+            if is_whole:
                 parts = [(whole, dur)]
             else:
                 d = out / "seg" / c["clip"]
@@ -239,7 +242,7 @@ def main():
                                 "-margin", "8", str(d), str(whole)], check=True, capture_output=True)
                 whole.unlink()
                 parts = [(p, wav_seconds(p)) for p in sorted(d.glob("chunk-*.wav"))]
-            hyps = [asr(str(p)) for p, _ in parts]
+            hyps = [asr(str(p), whole=is_whole) for p, _ in parts]
             if len(parts) == 1:
                 slices = [(c["text"], [t for t, _, _ in units(c["text"])])]
             else:

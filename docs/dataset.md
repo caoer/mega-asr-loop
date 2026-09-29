@@ -39,13 +39,23 @@ A segment is one window the runtime decodes: a whole take up to `take.whole_max`
 | `start_s`, `end_s`, `dur_s` | the window in the take's audio |
 | `category` | `whole`, `chunk-pause`, `chunk-forced` (either edge a forced cut), `tail` |
 | `origin` | `{start, end}`: the reason for each edge |
-| `cut` | `{rule, constants, chunker_version}` |
+| `cut` | `{rule, constants, chunker_version, from}`: `from` is `megavoice` or `defaults` |
 | `wav`, `sha256` | the segment's audio, when written apart |
 | `superseded` | true once the take is cut under another rule or its audio changed |
 
-`rule` is a short hash of the segmenter's constants and chunker version; `audio_rev` is the first 8 hex of the
-take's audio sha256. An id is therefore fixed per (rule, audio): a re-cut or a changed recording writes new ids and
-never inherits the old ones' labels.
+`rule` is a short hash of the segmenter's constants, where they came from and the chunker version; `audio_rev` is
+the first 8 hex of the take's audio sha256. An id is therefore fixed per (rule, audio): a re-cut or a changed
+recording writes new ids and never inherits the old ones' labels.
+
+`mega-asr-loop segment` writes the rows. The cutter is mega-asr's `asrbench split -whole` (`[segment] asrbench` in the
+profile, else `$MEGA_ASR_ASRBENCH`, else `asrbench` on PATH; the step refuses without one that prints `asrbench
+version`). The constants are megavoice's `take.whole_max`, `take.chunk_pause` and `take.chunk_max` from `megavoice
+config show` when the profile names a megavoice engine, else 60 s, 1900 ms and 30 s; the chunker's 3 s minimum and
+8 dB margin are fixed. A whole segment is the take's window after `audio.TrimBounds`; a chunk's category comes from
+its two edges (`start`, `pause`, `max`, `tail`, `whole`): `chunk-forced` when either is `max`, `tail` for the last
+chunk, else `chunk-pause`. Segment WAVs live under `<data>/segments/<rule>/`, and dataset.json `rules.cut[<rule>]`
+records the constants, `asrbench version` and `megavoice version`; `segment` warns when their chunker versions
+differ. A take already cut under the current rule and audio is not cut again.
 
 ## `labels.jsonl`
 
