@@ -1,5 +1,6 @@
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -173,3 +174,38 @@ def test_annotator_stub_round_trips_through_the_cli(tmp_path, capsys):
         run("packets")
     with pytest.raises(SystemExit, match="no take in split heldout has a reference of tier label"):
         run("packets", "--round", "e2", "--split", "heldout", "--tier", "label")
+
+
+def test_a_span_no_voting_family_heard_is_ref_uncertain_unless_the_annotator_says_otherwise(tmp_path):
+    from test_backing import FAMS, FIVE, VOTES, ref_label, store as backed_store, take
+    from mega_asr_loop import backing
+    # a repeat the folded tokens collapse: those normalized tokens carry no mark, the rest keep their folded one
+    lab = {**ref_label("mv:20260404-000009", "我们我们把 Zephyr 的 build 再跑吧"), "votes": VOTES}
+    voters, marks = E.ref_marks(FAMS, lab, "funasr")
+    assert voters == ["seed", "whisper"] and len(marks) == 11 and marks.count("") == 2
+    assert "".join(marks) == "bbbbbsbbu"
+    # take 2's reference is Seed-written: a FunASR candidate has one voter left, so nothing is marked there
+    rows = [take(1, FIVE), take(2, FIVE)]
+    cfg = backed_store(tmp_path, rows, [ref_label(rows[0]["id"]), ref_label(rows[1]["id"], family="seed")])
+    root = cfg["profile"]["data"]
+    backing.run(cfg)
+    E.packets(root, list(record.load(root).values()), cfg, "e1")
+    rd = E.round_dir(root, "e1")
+    found = {(s["id"][-1], s["engine"], s["ref"]): s for s in map(json.loads, (rd / "spans.jsonl").open())}
+    assert found[("1", "funasr decoded", "吧")]["unconfirmed"] == ["seed", "whisper"]
+    assert found[("1", "funasr decoded", "吧")]["auto"] == "ref-uncertain"
+    assert found[("1", "funasr decoded", "zephyr")]["unconfirmed"] is None      # seed and whisper heard it
+    assert found[("1", "whisper-v3 decoded", "跑吧")]["unconfirmed"] is None    # 跑 is backed: not every token
+    assert found[("2", "funasr decoded", "吧")]["unconfirmed"] is None          # 1 voter: not measured
+    assert found[("2", "doubao decoded", "吧")]["unconfirmed"] == ["funasr", "whisper"]
+    assert "unconfirmed: none of seed, whisper heard the reference here" in (
+        rd / "packets" / "funasr-decoded-1.md").read_text()
+    # the annotator relabels one unconfirmed span and leaves the other: only the unlabelled one is classed
+    mlx = found[("1", "mlx-whisper decoded", "吧")]
+    write(rd / "labels" / "a.jsonl", [{"n": mlx["n"], "class": "dropped-content", "fix": "training"}])
+    s = E.collect(root, "e1")
+    assert s["funasr decoded"]["classes"]["ref-uncertain"]["by_backing"] == 1
+    assert s["funasr decoded"]["unclassified_spans"] == 3 and s["funasr decoded"]["reconciled"]
+    assert "ref-uncertain" not in s["mlx-whisper decoded"]["classes"]
+    assert s["mlx-whisper decoded"]["classes"]["dropped-content"]["spans"] == 1
+    assert "(1 unlabelled, classed by backing)" in (Path(root) / "reports" / "errors.md").read_text()

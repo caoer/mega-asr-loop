@@ -21,7 +21,7 @@ Give every span exactly one **class** and one or more **fix routes**.
 | `extra-repeat` | the recognizer doubled something said once |
 | `extra-other` | the recognizer added words that were not said and are not a repeat |
 | `number-format` | the same content in another written form: spelled letters (`a b c` vs `abc`), a version or unit written another way, a Latin word split or joined |
-| `ref-uncertain` | the reference is marked uncertain at this span (the take's `uncertain:` list): the recognizer may be right, so the span is not charged to it |
+| `ref-uncertain` | the reference is marked uncertain at this span (the take's `uncertain:` list), or no voting engine family heard the reference's tokens here (the line's `unconfirmed:`): the recognizer may be right, so the span is not charged to it. An `unconfirmed` span you leave unlabelled is classed `ref-uncertain`; label it when the audio or context says otherwise |
 | `other` | none of the above; say why in the note |
 
 Decide by what the span *is*, not by the kind of edit. A term dropped entirely is a term class, because its fix is

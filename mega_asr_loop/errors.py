@@ -11,6 +11,11 @@ scorer's distance on the same takes, mode and field), and the class table's edit
 remainder equal that distance. A span without a label is reported as unclassified, never dropped. The classes
 and routes are calib-errors' (results/calib-errors.md § 4); fillers and punctuation are side counts from the
 verbatim score of the raw output, not classes, because the normalized text the spans come from holds neither.
+
+With `[families]` in the profile and votes on the reference label (`backing`), a span whose reference tokens no
+voting family heard is `unconfirmed` for that output: the label's mask for the output's family (backing.mask, marks
+`u`), each normalized token taking the mark of the folded token it aligns to. `collect` classes such a span
+`ref-uncertain` unless the annotator labelled it otherwise; with fewer than 2 voting families nothing is marked.
 """
 import json
 import re
@@ -20,7 +25,10 @@ from importlib import resources
 from pathlib import Path
 from string import Template
 
-from .score import TIERS, Tally, best_guess, is_cjk, is_punct, output_label, score, tokens, uncertain_spans
+from . import backing as B
+from . import record as R
+from .score import (TIERS, UNCONFIRMED, Tally, Unmeasured, align, best_guess, is_cjk, is_punct, output_label, score,
+                    t2s, tokens, uncertain_spans)
 
 # class -> the routes that usually reach it, most promising first (a label without routes gets these)
 CLASSES = {
@@ -138,10 +146,42 @@ def _tag(v):
     return v.get("tag") if isinstance(v, dict) else v
 
 
-def extract(rows, field="text", split="dev", min_tier="reviewed", engines=None, terms=()):
+def ref_marks(families, lab, candidate, mode="normalized"):
+    """(voters, marks) of reference label `lab` for a candidate of family `candidate`, one mark per `mode` token of
+    its text: the b/s/u mark (backing.mask) of the folded token it aligns to, '' where it aligns to none (a filler
+    or repeat the folded tokens drop). None when the label has no votes or fewer than 2 families may vote."""
+    if not lab.get("votes"):
+        return None
+    try:
+        m = B.mask(families, lab, candidate)
+    except Unmeasured:
+        return None
+    fold = B.label_tokens(lab["text"])
+    if len(fold) != len(m["marks"]):  # votes of another text
+        return None
+    marks, j = [], 0
+    for k, _n, _f in align([t2s(t) for t in tokens(best_guess(lab["text"]), mode)], fold):
+        if k != "I":
+            marks.append(m["marks"][j] if k != "D" else "")
+        if k != "D":
+            j += 1
+    return m["voters"], marks
+
+
+def _unconfirmed(ops, sp, marks):
+    """True when span sp's reference tokens that carry a mark are all unconfirmed (at least one does)."""
+    i = sum(1 for o in ops[:sp["pos"]] if o[1] is not None)
+    n = sum(1 for o in ops[sp["pos"]:sp["pos"] + sp["n_ops"]] if o[1] is not None)
+    got = [x for x in marks[i:i + n] if x]
+    return bool(got) and all(x == UNCONFIRMED for x in got)
+
+
+def extract(rows, field="text", split="dev", min_tier="reviewed", engines=None, terms=(), families=None,
+            labels=None):
     """(spans, scored): every span of every output on the takes in scope, numbered from 1 in (engine, take, pos)
     order, and per engine the scorer's own counts on the same pairs: normalized errors and reference tokens, and
-    the verbatim side counts (fillers, punctuation) of the raw output."""
+    the verbatim side counts (fillers, punctuation) of the raw output. With `families` and the store's `labels`, a
+    span carries `unconfirmed`: the voting families none of which heard its reference tokens, else None."""
     floor = TIERS.index(min_tier)
     found, scored = [], defaultdict(lambda: {"takes": 0, "ref": 0, "errors": 0})
     raw = defaultdict(Tally)
@@ -153,11 +193,15 @@ def extract(rows, field="text", split="dev", min_tier="reviewed", engines=None, 
         if split and _tag(row.get("split")) != split:
             continue
         marks = uncertain_spans(text)
+        lab = (labels or {}).get(ref.get("label") or "") if families else None
+        if lab and lab.get("text") != text:
+            lab = None
         for o in row.get("outputs", []):
             label = output_label(o)
             if o.get("error") or o.get(field) is None or (engines and label not in engines):
                 continue
             c = score(text, o[field], "normalized")
+            bk = ref_marks(families, lab, B.output_family(families, o)) if lab else None
             s = scored[label]
             s["takes"] += 1
             s["ref"] += c.ref
@@ -167,7 +211,8 @@ def extract(rows, field="text", split="dev", min_tier="reviewed", engines=None, 
             for sp in spans(c.ops):
                 sp.update(id=row["id"], lang=_tag(row.get("lang")), split=_tag(row.get("split")), engine=label,
                           field=field, uncertain=[f"[?{a}|{b}]" if b is not None else f"[?{a}]" for a, b in marks])
-                sp["auto"] = suggest(sp, terms, marks)
+                sp["unconfirmed"] = bk[0] if bk and _unconfirmed(c.ops, sp, bk[1]) else None
+                sp["auto"] = "ref-uncertain" if sp["unconfirmed"] else suggest(sp, terms, marks)
                 found.append(sp)
     found.sort(key=lambda s: (s["engine"], s["id"], s["pos"]))
     for n, sp in enumerate(found, 1):
@@ -201,7 +246,9 @@ def packets(data_root, rows, cfg, name, field="text", split="dev", min_tier="rev
     if (rd / "spans.jsonl").exists():
         raise ErrorsError(f"errors: round {name} already has its spans; start another with --round")
     refs = {r["id"]: r["reference"]["text"] for r in rows if (r.get("reference") or {}).get("text")}
-    found, scored = extract(rows, field, split, min_tier, engines, known_terms(cfg))
+    fams = cfg.get("families") or None
+    found, scored = extract(rows, field, split, min_tier, engines, known_terms(cfg), fams,
+                            R.load_labels(data_root) if fams else None)
     if not scored:
         raise ErrorsError(f"errors: no output to score: no take in split {split or 'any'} has a reference of tier "
                           f"{min_tier} or above (run `calibrate collect` first)")
@@ -221,7 +268,8 @@ def packets(data_root, rows, cfg, name, field="text", split="dev", min_tier="rev
             lines = [head, f"\n# Spans of {label} ({field}, {split or 'all'} takes), packet {p + 1}/{k}: spans "
                            f"{chunk[0]['n']}–{chunk[-1]['n']}\n",
                      "Each line: span number · 【reference ‖ output】 with context · edit kinds (S substitution, "
-                     "D deletion, I insertion) · auto hint · the take's uncertain reference marks.\n"]
+                     "D deletion, I insertion) · auto hint · the take's uncertain reference marks · the voting "
+                     "families none of which heard the reference's tokens.\n"]
             last = None
             for s in chunk:
                 if s["id"] != last:
@@ -230,6 +278,8 @@ def packets(data_root, rows, cfg, name, field="text", split="dev", min_tier="rev
                     lines.append(f"\n**take {s['id']}** ({s['lang']}): reference: {ref[:400]}"
                                  f"{'…' if len(ref) > 400 else ''}")
                 unc = f" · uncertain: {', '.join(s['uncertain'])}" if s["uncertain"] else ""
+                if s.get("unconfirmed"):
+                    unc += f" · unconfirmed: none of {', '.join(s['unconfirmed'])} heard the reference here"
                 lines.append(f"- {s['n']} · …{s['before']}【{s['ref'] or '∅'} ‖ {s['hyp'] or '∅'}】{s['after']}… · "
                              f"{s['kinds']} · auto: {s['auto'] or '-'}{unc}")
             _write(rd / "packets" / f"{pk}.md", "\n".join(lines) + "\n")
@@ -324,9 +374,11 @@ def collect(data_root, name):
     out = []
     for s in found:
         lb = labels.get(s["n"])
+        if not lb and s.get("unconfirmed"):  # no family heard the reference here, and the annotator said nothing
+            lb = {"class": "ref-uncertain", "fix": [], "note": "", "backing": True}
         s = dict(s, **({"class": lb["class"], "fix": lb["fix"] or list(CLASSES[lb["class"]]),
-                        "fix_default": not lb["fix"], "note": lb["note"]} if lb else
-                       {"class": None, "fix": [], "fix_default": False, "note": ""}))
+                        "fix_default": not lb["fix"], "note": lb["note"], "by_backing": bool(lb.get("backing"))}
+                       if lb else {"class": None, "fix": [], "fix_default": False, "note": "", "by_backing": False}))
         out.append(s)
     _write(rd / "spans-classified.jsonl", "".join(json.dumps(s, ensure_ascii=False) + "\n" for s in out))
     summary = {}
@@ -344,6 +396,7 @@ def collect(data_root, name):
             classes[c] = {"spans": len(cs), "edits": sum(s["n_ops"] for s in cs),
                           "routes": dict(routes.most_common()), "first": dict(firsts.most_common()),
                           "defaulted": sum(s["fix_default"] for s in cs),
+                          "by_backing": sum(s.get("by_backing", False) for s in cs),
                           "examples": [[r, h, k] for (r, h), k in
                                        Counter((s["ref"], s["hyp"]) for s in cs).most_common(3)]}
         summary[label] = {"spans": len(es), "edits": edits, "errors": sc["errors"], "ref": sc["ref"],

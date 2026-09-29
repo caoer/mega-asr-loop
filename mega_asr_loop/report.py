@@ -306,6 +306,8 @@ def errors_md(name, meta, summary):
             routes = ", ".join(f"{k} {n}" for k, n in v["routes"].items())
             if v["defaulted"]:
                 routes += f" ({v['defaulted']} by the class default)"
+            if v.get("by_backing"):
+                routes += f" ({v['by_backing']} unlabelled, classed by backing)"
             ex = "; ".join(f"{r or '∅'} → {h or '∅'}" + (f" ×{k}" if k > 1 else "") for r, h, k in v["examples"])
             out.append(f"| {c} | {v['spans']} | {v['edits']} | {_pct(v['edits'], s['edits'])} | {routes} | {ex} |")
         if s["unclassified_spans"]:

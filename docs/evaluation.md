@@ -34,8 +34,10 @@ insertions for hearing it. Two things follow.
   token is `backed` when 2 or more voting families hold it, `split` when one does, and `unconfirmed` when none does.
   `score`, `errors` and `verify` report three columns per rate: charged (every token), backed-only (errors on backed
   tokens, with `ref-gap` insertions left out), and the unconfirmed share. An insertion that 2 or more voting
-  families also made is a **reference gap**, and the next calibration round should fix that reference. A span the
-  reference itself marks uncertain (`[?a|b]`) is classed `ref-uncertain` by `errors`.
+  families also made is a **reference gap**, and the next calibration round should fix that reference. `errors`
+  classes a span `ref-uncertain` when none of the output's voting families heard its reference tokens, unless the
+  annotator labelled it otherwise; with fewer than 2 voting families nothing is classed this way. A span the
+  reference itself marks uncertain (`[?a|b]`) gets `ref-uncertain` as the annotator's hint.
 - **An independent audit.** `calibrate audit` compares a subset of the round's references with a second reference
   built from evidence the annotators did not use: a person listening, or a reader given only the families'
   outputs (docs/calibration.md § Audit). Its `ref_error` is the references' quality. It is **not** a tie band.
