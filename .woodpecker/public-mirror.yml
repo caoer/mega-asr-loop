@@ -1,23 +1,27 @@
 # pubmirror: check on every push, publish on an approved manual run.
 #
-# The image is pubmirror's publisher image, pinned by digest. Its registry is
-# the forge this pipeline runs on; the reference is built from the pipeline's
-# own environment, so this public file names no host.
+# Copy to .woodpecker/public-mirror.yml (snapshot mode keeps that path internal)
+# and replace DIGEST, twice, with the publisher image's digest. The image lines
+# name the registry through the pipeline's own variables, so this file names no
+# host and passes the scan in exact mode, where it is public. If the image lives
+# under another owner than the repository, replace ${CI_REPO_OWNER} too.
 #
-# Secrets:
-#   pubmirror_denylist     the denylist text; events push, pull_request, manual
-#   pubmirror_deploy_key   the public repository's deploy key; event manual only,
-#                          limited to this image
+# Secrets (README, "Adopt"), both limited to REGISTRY/OWNER/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f:
+#   pubmirror_denylist     the denylist text; events push, manual
+#   pubmirror_deploy_key   the public repository's deploy key; event manual
 #
-# The deploy key reaches the publish step only: CI withholds an image-limited
-# secret from any step that has commands, and the image's entrypoint is
-# `pubmirror publish`, which refuses anything but an approved commit on main.
+# Both steps are plugin steps: no commands, entrypoint or environment. CI
+# releases an image-limited secret only to such a step of the named image, whose
+# entrypoint runs `pubmirror check` or `pubmirror publish` as `mode` says. A
+# step that runs commands, on any branch, gets neither secret: the pipeline
+# fails before it starts. `publish` refuses anything but an approved commit on
+# main.
 
 labels:
-  backend: docker # never the host-local backend: the key stays in a container
+  backend: docker # never the host-local backend: the secrets stay in a container
 
 when:
-  - event: [push, pull_request, manual]
+  - event: [push, manual]
 
 clone:
   - name: clone
@@ -29,23 +33,22 @@ clone:
 
 steps:
   - name: check
-    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:d4e56760cf9d6b08bff7fbbedfaaff308ee0cef19a7a982f7a0d6bceae8fa8f3
-    environment:
-      DENYLIST:
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f
+    settings:
+      mode: check
+      denylist:
         from_secret: pubmirror_denylist
-    commands:
-      - printf '%s\n' "$DENYLIST" > /tmp/denylist
-      - PUBMIRROR_DENYLIST=/tmp/denylist pubmirror check --commit "$CI_COMMIT_SHA"
 
   # A manual run with the variable PUBMIRROR_APPROVE=X:H:D, X, H and D as
   # `pubmirror stage --commit X` printed them.
   - name: publish
-    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:d4e56760cf9d6b08bff7fbbedfaaff308ee0cef19a7a982f7a0d6bceae8fa8f3
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f
     depends_on: [check]
     when:
       - event: manual
         evaluate: 'PUBMIRROR_APPROVE != ""'
     settings:
+      mode: publish
       deploy_key:
         from_secret: pubmirror_deploy_key
       denylist:
