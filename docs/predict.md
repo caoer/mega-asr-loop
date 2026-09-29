@@ -187,6 +187,7 @@ rewrite it: a new prediction is a new run.
   the run stays incomplete until it is measured or `tie = "off"`. result.md's Reference sensitivity table prints the
   three deltas, the unconfirmed share, the ref-gap insertions, the verdict and why, and the audit's distance from the
   gate references (their quality, never a tie band) with its evidence and lean.
+  docs/evaluation.md § 5 reads result.md top to bottom.
 - **Warnings** in result.md name what moved since the seal: a vocabulary file, the engine's decode path or config,
   a reference, a take's audio, and a training-label convention that differs from the references'.
 - **Cloud engines.** A verify that would send more audio than the engine's `ceiling_hours` needs a sealed

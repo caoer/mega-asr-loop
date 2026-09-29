@@ -29,7 +29,10 @@ Every run goes review → expected gains → train → verify:
 
 The loop makes this order mechanical: `tune lora-funasr-nano bundle` refuses a
 run whose prediction and gate are not sealed (docs/predict.md), and the run is
-complete only when `verify` has explained every miss.
+complete only when `verify` has explained every miss. docs/evaluation.md § 6
+is the check to run before the seal: references audited, segments and
+backing on every held-out take, the label convention, the per-category
+counts.
 
 ## The path, through the loop
 

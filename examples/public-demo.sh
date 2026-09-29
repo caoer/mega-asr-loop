@@ -3,23 +3,29 @@
 #
 #   examples/public-demo.sh
 #
-# It fetches a fixed sample of ASCEND test (Mandarin, English and code-switched conversation, CC BY-SA 4.0) and
-# SenseVoice-Small (sherpa-onnx int8, FunASR model license), writes its own profile, and runs every step on them:
-# inventory with the public transcripts as references (tier label), split, a local decode, score, errors (a rule
-# stands in for the annotator), select, a sealed prediction, a corrections candidate and its verify.
+# It fetches a fixed sample of ASCEND test (Mandarin, English and code-switched conversation, CC BY-SA 4.0) and three
+# local recognizers of three families, sherpa-onnx exports run on the CPU: SenseVoice-Small (family funasr, FunASR
+# model license), Whisper tiny (whisper, MIT) and X-ASR's Zipformer transducer (zipformer, Apache-2.0). It writes its
+# own profile and runs every step on them: inventory with the public transcripts as references (tier label), split,
+# segment, a decode per family, backing, score, errors (a rule stands in for the annotator), select, a calibration
+# round's audit (a rule stands in for the audit reader), a sealed prediction, a corrections candidate and its verify
+# with the sensitivity verdict (docs/evaluation.md).
 #
 # Everything lives under $DEMO (default $XDG_DATA_HOME/mega-asr-loop/demo); your own profile is never read and
-# nothing leaves the machine. A rerun starts the loop over and keeps the downloads (about 270 MB). Needs uv, ffmpeg
-# and curl.
+# nothing leaves the machine. A rerun starts the loop over and keeps the downloads (about 450 MB). Needs uv, ffmpeg
+# and curl; megavoice is never used.
 #   DEMO_CLIPS=40                    clips per set
 #   DEMO_SETS="ascend librispeech"   adds LibriSpeech test-clean (CC BY 4.0, a 346 MB download)
+#   MEGA_ASR_ASRBENCH=<path>         mega-asr's asrbench (or asrbench on PATH): segment cuts with it; without one,
+#                                    segment is skipped and every other step runs
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 DEMO=${DEMO:-${XDG_DATA_HOME:-$HOME/.local/share}/mega-asr-loop/demo}
 CLIPS=${DEMO_CLIPS:-40}
 SETS=${DEMO_SETS:-ascend}
-MODEL=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
-MODEL_SHA=7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e
+SENSEVOICE=sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
+WHISPER=sherpa-onnx-whisper-tiny
+ZIPFORMER=sherpa-onnx-x-asr-zipformer-transducer-zh-en-int8-2026-06-03
 PY=(uv run --quiet --project "$REPO" --extra quality --extra sherpa python)
 LOOP=(uv run --quiet --project "$REPO" --extra quality --extra sherpa mega-asr-loop --config "$DEMO/config.toml")
 step() { printf '\n== %s\n' "$*" >&2; }
@@ -45,12 +51,13 @@ for s in sys.argv[2:]:
         (rec / f"{r['id']}.txt").write_text(r["ref"] + "\n", encoding="utf-8")
 EOF
 
-step "a local engine: SenseVoice-Small (sherpa-onnx, int8, CPU)"
-if [ ! -f "$DEMO/models/$MODEL/model.int8.onnx" ]; then
+step "three local engines of three families (sherpa-onnx, int8, CPU)"
+fetch_model() {  # name sha256: the release archive, checked, unpacked under $DEMO/models
+  [ -d "$DEMO/models/$1" ] && return
   mkdir -p "$DEMO/models"
-  curl -fL --progress-bar -o "$DEMO/models/$MODEL.tar.bz2" \
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$MODEL.tar.bz2"
-  "${PY[@]}" - "$DEMO/models/$MODEL.tar.bz2" "$MODEL_SHA" <<'EOF'
+  curl -fL --progress-bar -o "$DEMO/models/$1.tar.bz2" \
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$1.tar.bz2"
+  "${PY[@]}" - "$DEMO/models/$1.tar.bz2" "$2" <<'EOF'
 import hashlib, sys, tarfile
 from pathlib import Path
 p, want = Path(sys.argv[1]), sys.argv[2]
@@ -61,7 +68,10 @@ with tarfile.open(p) as t:
     t.extractall(p.parent, filter="data")
 p.unlink()
 EOF
-fi
+}
+fetch_model "$SENSEVOICE" 7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e
+fetch_model "$WHISPER" c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1
+fetch_model "$ZIPFORMER" 7592d1a1e9bc1e034c39fbaab9b0db8af46429d95d64c6e2a69593934af10e9c
 
 cat > "$DEMO/config.toml" <<EOF
 # The public demo's profile; examples/public-demo.sh writes it on every run.
@@ -78,11 +88,28 @@ text = true
 
 [engine.sensevoice]
 kind = "sherpa"
-model = "$DEMO/models/$MODEL"
+model = "$DEMO/models/$SENSEVOICE"
 model_kind = "sense_voice"
+
+[engine.whisper-tiny]
+kind = "sherpa"
+model = "$DEMO/models/$WHISPER"
+model_kind = "whisper"
+
+[engine.zipformer]
+kind = "sherpa"
+model = "$DEMO/models/$ZIPFORMER"
+model_kind = "transducer"
+
+# Backing counts families, not engines: one name per independent recognizer (docs/evaluation.md).
+[families]
+sensevoice = "funasr"
+whisper-tiny = "whisper"
+zipformer = "zipformer"
 
 [annotator]
 command = ["python3", "$REPO/examples/demo-annotator.py"]
+audit_command = ["python3", "$REPO/examples/demo-auditor.py"]
 EOF
 mkdir -p -m 700 "$DEMO/data"
 "${LOOP[@]}" config check
@@ -91,8 +118,17 @@ step "inventory: the recordings, their quality and language; the public transcri
 "${LOOP[@]}" inventory --labels-are-truth
 "${LOOP[@]}" split
 
-step "decode every take with the local engine, and score it"
-"${LOOP[@]}" engines run sensevoice
+step "segment: each take as the runtime decodes it (asrbench split -whole at the default take.* constants)"
+if [ -n "${MEGA_ASR_ASRBENCH:-}" ] || command -v asrbench >/dev/null; then
+  "${LOOP[@]}" segment
+else
+  echo "skipped: no mega-asr asrbench (\$MEGA_ASR_ASRBENCH or PATH). The clips are all under 60 s, so no gate" \
+    "item here needs segments." >&2
+fi
+
+step "decode every take with each family's engine; backing: which families heard each reference token; score"
+for e in sensevoice whisper-tiny zipformer; do "${LOOP[@]}" engines run "$e"; done
+"${LOOP[@]}" backing
 "${LOOP[@]}" score --resamples 1000
 
 step "errors: every scored error as a span, classified (demo-annotator.py's rule), reconciled with the score"
@@ -100,6 +136,10 @@ step "errors: every scored error as a span, classified (demo-annotator.py's rule
 "${LOOP[@]}" errors annotate --round e1
 "${LOOP[@]}" errors collect --round e1
 "${LOOP[@]}" select
+
+step "audit: a second reference for a subset, from evidence the references did not use (demo-auditor.py's rule)"
+"${LOOP[@]}" calibrate sample --round r1
+"${LOOP[@]}" calibrate audit --round r1
 
 step "predict, then seal, before any candidate decodes"
 "${LOOP[@]}" predict new demo --engine sensevoice

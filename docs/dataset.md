@@ -56,7 +56,8 @@ config show` when the profile names a megavoice engine, else 60 s, 1900 ms and 3
 its two edges (`start`, `pause`, `max`, `tail`, `whole`): `chunk-forced` when either is `max`, `tail` for the last
 chunk, else `chunk-pause`. Segment WAVs live under `<data>/segments/<rule>/`, and dataset.json `rules.cut[<rule>]`
 records the constants, `asrbench version` and `megavoice version`; `segment` warns when their chunker versions
-differ. A take already cut under the current rule and audio is not cut again.
+differ. A take already cut under the current rule and audio is not cut again. For audio another app recorded, the
+cut is the runtime's simulated on that app's recording (docs/evaluation.md § 3).
 
 ## `labels.jsonl`
 
@@ -102,7 +103,7 @@ onto a label below the floor. A gate's walk (floor `reviewed`) therefore stops b
 ## Families and backing
 
 A **family** is the unit of independence when engines vouch for a text: two Whisper builds, or one model behind two
-vendors, are one family. The profile's `[families]` table names them (examples/config.toml carries a full map):
+vendors, are one family. Why the loop counts families, and which ones to decode: docs/evaluation.md § 4. The profile's `[families]` table names them (examples/config.toml carries a full map):
 
 ```
 [families]
