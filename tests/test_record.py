@@ -42,7 +42,7 @@ def test_merge_keeps_fields_a_rerun_did_not_touch(tmp_path):
          "text": "你好，world。"},
     ]
     assert got["flags"] == ["mic-test", "after-snapshot"]
-    assert rows["mv:20260102-120000"] == row(2, audio={"dur_s": 1.0})
+    assert rows["mv:20260102-120000"] == {**row(2, audio={"dur_s": 1.0}), "v": 2}
 
 
 def test_a_reference_is_never_replaced_by_a_weaker_tier(tmp_path):
@@ -69,7 +69,8 @@ def test_store_is_jsonl_mode_600(tmp_path):
     p = R.path(tmp_path)
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
     assert [json.loads(line)["id"] for line in p.read_text().splitlines()] == ["sp:6f1c-uuid", "dir:20260301 standup"]
-    assert sorted(f.name for f in tmp_path.iterdir()) == ["takes.jsonl", "takes.jsonl.lock"]  # no temp file left
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["dataset.json", "takes.jsonl", "takes.jsonl.lock"]  # no temp
+    assert json.loads((tmp_path / "dataset.json").read_text())["schema"] == 2  # a fresh root is born schema 2
 
 
 @pytest.mark.parametrize("bad, msg", [
@@ -85,6 +86,7 @@ def test_bad_rows_refused_before_writing(tmp_path, bad, msg):
 
 
 def test_corrupt_store_names_the_line(tmp_path):
-    R.path(tmp_path).write_text('{"id": "mv:1"}\n{"id": "mv:1"}\n')
+    R.merge(tmp_path, [])
+    R.path(tmp_path).write_text('{"id": "mv:1", "v": 2}\n{"id": "mv:1", "v": 2}\n')
     with pytest.raises(R.RecordError, match=r"takes.jsonl:2: duplicate id mv:1"):
         R.load(tmp_path)

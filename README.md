@@ -41,6 +41,7 @@ Then **docs/day-one.md**: from a fresh machine to your first verified improvemen
 |---|---|
 | docs/day-one.md | the first run, cold |
 | docs/record.md | the store: one row per recording, and what each field means |
+| docs/dataset.md | the dataset: its four stores, labels and their tiers, merge and resolve rules, `migrate` |
 | docs/engines.md | the engines, the cache and the local runtimes |
 | docs/calibration.md | building references |
 | docs/predict.md | predictions, gates, verify and the tune steps |

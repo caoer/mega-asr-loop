@@ -1,16 +1,9 @@
 # The record
 
 Everything the loop learns about your recordings lives under the profile's data root (`[profile] data`, default
-`~/.local/share/mega-asr-loop/default`, mode 700). Nothing there ever enters the repo.
-
-```
-<data>/
-  takes.jsonl      one row per recording (this page)
-  runs/<id>/       one tune or verify run: prediction.md, gate.toml, the sealed snapshot, run.json, hyps/,
-                   result.md (docs/predict.md)
-  candidates/<n>/  a tune step's candidate: candidate.json and its files
-  reports/         inventory.md, quality.md, calibration.md, errors.md, selection.md
-```
+`~/.local/share/mega-asr-loop/default`, mode 700). Nothing there ever enters the repo. The data root holds one
+versioned dataset — takes, segments, labels, decisions and `dataset.json` — whose layout, merge rules and migration
+are docs/dataset.md. This page is the profile and the take row.
 
 ## The profile
 
@@ -26,8 +19,9 @@ engine without `cloud = true` is refused with the file, key and line.
 
 ## `takes.jsonl`
 
-One JSON object per line. An `id` is `mv:<ts>` (a megavoice take), `sp:<uuid>` (a Spokenly clip) or `dir:<name>`
-(a file in a folder source). A row holds only these fields, each written by the step named:
+One JSON object per line. An `id` is `<kind>:<id>`, the prefix registered by the source kind: `mv:<ts>` (a
+megavoice take), `sp:<uuid>` (a Spokenly clip) or `dir:<name>` (a file in a folder source). A row holds only these
+fields, each written by the step named, and `v: 2`:
 
 | field | content | written by |
 |---|---|---|
@@ -38,7 +32,7 @@ One JSON object per line. An `id` is `mv:<ts>` (a megavoice take), `sp:<uuid>` (
 | `quality` | peak, RMS, `clip_n`, `clip_runs`, `speech_s`, `speech_dbfs`, `noise_dbfs`, `noise_method`, `snr_db`, `bw_edge_hz`, `hf_db`, `srmr`, `method` version | quality |
 | `lang` | `zh`/`en`/`mixed`/`none`, `latin_ratio`, rule version | quality |
 | `outputs[]` | `{engine, model, kind: recorded\|decoded, path: whole\|chunked, text_raw, text, config_sha, at, latency_ms, error}`; recorded outputs are the source's own labels and delivered texts; `delivered: true` marks the text megavoice delivered | source, engines |
-| `reference` | `{text, uncertain[], tier, convention, batch, reviewed, agreement}`; tiers `label` > `reviewed` > `edit` > `consensus`, and a rerun never replaces a stronger tier with a weaker one; `calibrate collect` adds the annotator's `source` and `notes` and `resolved` (docs/calibration.md) | source (`label`, `edit`), calibrate |
+| `reference` | the view of the take's resolved label: `{text, uncertain[], tier, convention, batch, reviewed, agreement, label}`, `label` the label row's id; tiers `label` > `reviewed` > `edit` > `consensus` (never `engine`), and a rerun never replaces a stronger tier with a weaker one; `calibrate collect` adds the annotator's `source` and `notes` and `resolved` (docs/calibration.md). The labels themselves are labels.jsonl (docs/dataset.md) | source (`label`, `edit`), calibrate, `labels resolve` |
 | `context` | megavoice only: `target`; with `transcripts`, the conversation `link` (status, kind exact/fuzzy, turn) and, when matched, `sent_text`, `edited`, `prev_turn` tail | source |
 | `speaker` | `{class: single\|multi\|unsure, score, method}` | speakers |
 | `split` | `{tag: dev\|heldout, rule}`, the rule `<unit>/<salt>/<fraction>` (unit `day`, or `day-engine` for megavoice); assigned once and never moved; `train`/`valid` are drawn by `export`, inside `dev` only | split |
@@ -98,15 +92,5 @@ edited hint or rule moves the takes on the next run, and a removed one leaves th
 
 ### Merge by id
 
-Every step writes by merging rows into the store, so a rerun adds and updates and never drops:
-
-- a new id is appended; a known id is updated field by field;
-- a table (`audio`, `quality`, `reference`, …) merges key by key: keys the rerun names are replaced, the rest kept;
-- `outputs` merge by identity `(engine, model, kind, path, config_sha)`: a matching output is updated, a new one
-  appended, none removed;
-- `flags` keep their union, in first-seen order;
-- `device` is replaced whole: the source restates its record and `inventory` its hint and class on every run;
-- any other value the rerun names replaces the stored one.
-
-The store is written under a lock (`takes.jsonl.lock`) to a temporary file that replaces `takes.jsonl` whole
-(mode 600), so a crash never leaves half a file. A row with an unknown field or a malformed id is refused.
+Every step writes by merging rows into the store, so a rerun adds and updates and never drops; the rules for every
+store are docs/dataset.md § Merge rules.

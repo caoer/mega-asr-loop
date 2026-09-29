@@ -428,6 +428,43 @@ def cmd_speakers(a):
     return 0
 
 
+def cmd_migrate(a):
+    from . import migrate as M
+    cfg = _load(a)
+    try:
+        s = M.migrate(cfg["profile"]["data"], cfg, import_dirs=a.import_recipe or ())
+    except M.MigrateError as e:
+        sys.exit(f"migrate: {e}")
+    if s.get("already"):
+        print(f"migrate: {cfg['profile']['data']} is schema 2 already")
+    else:
+        print(f"migrate: schema 1 -> 2: {s['takes']} take(s), {s['labels']} reference label(s), "
+              f"{s['engine_labels']} engine label(s); backup {s['backup']}")
+        if s["untiered"]:
+            print(f"  {len(s['untiered'])} reference(s) without a tier (tier null; `calibrate collect --round` "
+                  f"reclaims them): {', '.join(s['untiered'])}")
+        for o in s["other_v1_stores"]:
+            print(f"  another schema-1 store, not migrated: {o}")
+    for i in s["imports"]:
+        print(f"import-recipe {i['dir']}: {i['segments']} segment(s) by {i['mapping']}; {i['labels_added']} label(s) "
+              f"and {i['decisions_added']} decision(s) added, {i['relabelled']} relabelled")
+        if i["unmapped"]:
+            print(f"  not imported, {len(i['unmapped'])}: " + "; ".join(i["unmapped"][:20])
+                  + (" …" if len(i["unmapped"]) > 20 else ""))
+    return 0
+
+
+def cmd_labels(a):
+    from . import labels as L
+    cfg = _load(a)
+    s = L.resolve_references(cfg["profile"]["data"], passes=a.passes or ())
+    print(f"labels resolve: {s['resolved']} of {s['takes']} take(s) resolved at tier consensus or above"
+          + (f" through {', '.join(a.passes)}" if a.passes else "") + f"; {s['written']} reference(s) written")
+    if s["kept"]:
+        print(f"  kept a stronger stored reference with no label row: {', '.join(s['kept'])}")
+    return 0
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog=C.APP, description="A personal speech-recognition improvement loop.")
     ap.add_argument("--config", help=f"the profile (default ${C.ENV_CONFIG}, else "
@@ -586,6 +623,18 @@ def build_parser():
     p.add_argument("--workers", type=int, default=4, help="scan: processes (default 4)")
     p.set_defaults(fn=cmd_speakers)
 
+    p = sub.add_parser("migrate", help="migrate a schema-1 store to schema 2 (backup first; docs/dataset.md), and "
+                                       "import a recipe dir's labels and decisions")
+    p.add_argument("--import-recipe", action="append", metavar="DIR",
+                   help="a recipe data dir (segments.jsonl, train/valid.jsonl, decisions.jsonl) to import (repeatable)")
+    p.set_defaults(fn=cmd_migrate)
+
+    p = sub.add_parser("labels", help="resolve: write every take's reference view from labels.jsonl")
+    p.add_argument("action", choices=["resolve"])
+    p.add_argument("--pass", dest="passes", action="append", metavar="PASS",
+                   help="follow derived labels of this pass (repeatable; default none: the plain label)")
+    p.set_defaults(fn=cmd_labels)
+
     p = sub.add_parser("check", help="private: refuse private values in the repo's committable files and staged diff")
     p.add_argument("what", choices=["private"])
     p.add_argument("--repo", default=".", help="the repo to check (default: the current directory)")
@@ -607,8 +656,12 @@ def build_parser():
 
 
 def main(argv=None):
+    from .record import RecordError
     a = build_parser().parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except RecordError as e:
+        sys.exit(f"{a.verb}: {e}")
 
 
 if __name__ == "__main__":
