@@ -196,9 +196,10 @@ def cut(plan, take, data_root):
 
 
 def cuttable(rows):
-    """Takes whose audio the cutter can read."""
+    """Takes whose audio the cutter can read without a download: an evicted (dataless) WAV is never read."""
     return [r for r in rows if (r.get("source") or {}).get("wav") and (r.get("audio") or {}).get("sha256")
-            and not (r.get("audio") or {}).get("error") and os.path.isfile(r["source"]["wav"])]
+            and not (r.get("audio") or {}).get("error") and (r.get("audio") or {}).get("resident") is not False
+            and os.path.isfile(r["source"]["wav"])]
 
 
 def _record_rule(data_root, plan):
