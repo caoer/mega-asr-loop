@@ -46,7 +46,7 @@ def test_a_hypothesis_repeat_collapses_only_where_the_reference_repeats_it():
     assert S.score("我们我们去", "我们去", "folded").errors == 0            # the reference's own repeat folds
     assert S.score("我们去", "我们我们去", "folded").ins == 2               # a repeat only the hypothesis has is said
     # the reference's repeat elsewhere does not fold the hypothesis's here
-    assert S.deletions("we can we can start, so we can maybe ship", "we can start, so we can we can ship")["content"] == 0
+    assert S.deletions("red kites red kites circle, then red kites often land", "red kites circle, then red kites red kites land")["content"] == 0
     assert S.deletions("房间是三零一", "房间是301 301")["content"] == 0     # numerals still give 0
 
 
