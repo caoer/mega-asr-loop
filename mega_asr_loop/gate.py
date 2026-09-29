@@ -204,7 +204,7 @@ def take_stats(ref, text, latency_ms, mode, terms, ordinary=(), marks=None, gaps
     except ValueError:              # votes that do not line up with this mode's tokens: not measured
         c, marks = S.score(ref, text, mode), None
     v = S.score(ref, text, "verbatim")
-    r, h = S.tokens(S.best_guess(ref), mode), S.tokens(text, mode)
+    r, h = S.tokens(S.best_guess(ref), mode), S.tokens(text, mode, S.best_guess(ref))
     low = {o.lower() for o in ordinary}
     seg = S.by_segment(ref, parts or [(text, None, None)], mode, marks)
     st = {"ref": c.ref, "err": c.errors, "vref": v.ref, "verr": v.errors, "term_ref": 0, "term_hit": 0,

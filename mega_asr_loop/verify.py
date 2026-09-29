@@ -124,7 +124,7 @@ def backing_of(refs, snap, g):
         except S.Unmeasured:
             continue
         texts = {f: t for f, t in (r.get("texts") or {}).items() if f in voters}
-        out[i] = (marks, S.ref_gaps(S.tokens(S.best_guess(r["text"]), g["mode"]), texts, g["mode"]))
+        out[i] = (marks, S.ref_gaps(r["text"], texts, g["mode"]))
     return out
 
 

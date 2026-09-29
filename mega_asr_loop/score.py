@@ -15,8 +15,10 @@ asrbench    mega-asr's `asrbench score` exactly (its internal/score): width fold
             (c c c = ccc; a run of only a/i stays). tests/fixtures/asrbench-parity.tsv holds asrbench's own rows.
 folded      The LoRA gate's text (decision 21): traditional characters written simplified first (t2s below), then
             asrbench plus the two folds the Python side adds. Disfluency
-            folding drops the extra fillers 啊 哎 唉 诶 欸 额 哦 噢 ah oh er eh and collapses every immediate repeat
-            of a 1–4 token n-gram to one copy (我们我们 = 我们). Numeral normalization writes numbers one way on both
+            folding drops the extra fillers 啊 哎 唉 诶 欸 额 哦 噢 ah oh er eh and collapses an immediate repeat
+            of a 1–4 token n-gram to one copy (我们我们 = 我们): every repeat in the reference, and a hypothesis
+            repeat only where the reference repeats that n-gram too (tokens(hyp, mode, ref)), so the fold never
+            charges a deletion for words the hypothesis said. Numeral normalization writes numbers one way on both
             sides (二零一五 = 2015, 百分之十四 = 14% = 14, 三千五 = 3500, 零点零一 = 0.01, 3万 = 30000,
             2,000 = 2000); every numeral run converts, words included (一个 = 1个), on both sides alike.
 
@@ -276,12 +278,44 @@ def _repeat_mask(w):
     return m
 
 
-def _collapse(toks):
-    toks = [t for t in toks if t not in EXTRA_FILLERS]
+def _folded_raw(text):
+    """`folded`'s tokens before the repeat collapse: the extra fillers are already dropped."""
+    return [t[0] for t in _drop_fillers(_ab_tokenize(numerals(t2s(text)))) if t[0] not in EXTRA_FILLERS]
+
+
+def _repeated_there(h, r):
+    """where(i, n) for _collapse: does the reference r repeat h[i:i + n] where h's repeat at i aligns to r? The raw
+    tokens of both are aligned; the repeat's aligned reference span must meet a repeat of the same n-gram in r."""
+    spans = {}
+    for n in range(1, 5):
+        for p in range(len(r) - 2 * n + 1):
+            if r[p:p + n] == r[p + n:p + 2 * n]:
+                spans.setdefault(tuple(r[p:p + n]), []).append((p, p + 2 * n - 1))
+    at = []                       # the reference index each h token aligns to (an insertion: the next one)
+
+    def where(i, n):
+        ss = spans.get(tuple(h[i:i + n]))
+        if not ss:
+            return False
+        if not at:
+            k = 0
+            for op, _r, _h in align(r, h):
+                if op != "D":
+                    at.append(k)
+                if op != "I":
+                    k += 1
+        lo, hi = at[i], at[i + 2 * n - 1]
+        return any(p <= hi and lo <= q for p, q in ss)
+    return where
+
+
+def _collapse(toks, where=None):
+    """Every immediate repeat of a 1–4 token n-gram collapsed to one copy; with `where`, the repeats it admits."""
     out, i = [], 0
     while i < len(toks):
         for n in range(4, 0, -1):
-            if i + 2 * n <= len(toks) and toks[i:i + n] == toks[i + n:i + 2 * n]:
+            if i + 2 * n <= len(toks) and toks[i:i + n] == toks[i + n:i + 2 * n] and (
+                    where is None or where(i, n)):
                 i += n
                 break
         else:
@@ -365,14 +399,18 @@ def t2s(text):
 
 # --- tokens, alignment, one clip -----------------------------------------------------------------------------------
 
-def tokens(text, mode="normalized"):
-    """The token list of text in a mode."""
+def tokens(text, mode="normalized", ref=None):
+    """The token list of text in a mode. ref is the reference text a hypothesis is scored against: in `folded` a
+    hypothesis repeat collapses only where the reference repeats that n-gram too (at the aligned place), so a repeat
+    the reference writes differently (deploy 的 deploy 的 against deployed 的 deploy 的) is scored, not charged as
+    deletions. Without ref (a reference, a term) every repeat collapses; other modes ignore ref."""
     if mode in ("normalized", "verbatim"):
         return _tokens_calib(text, mode)
     if mode == "asrbench":
         return [t[0] for t in _drop_fillers(_ab_tokenize(text))]
     if mode == "folded":
-        return _collapse([t[0] for t in _drop_fillers(_ab_tokenize(numerals(t2s(text))))])
+        w = _folded_raw(text)
+        return _collapse(w, None if ref is None else _repeated_there(w, _folded_raw(ref)))
     raise ValueError(f"unknown scoring mode {mode!r}; one of {', '.join(MODES)}")
 
 
@@ -500,7 +538,8 @@ def score(ref, hyp, mode="normalized", terms=(), marks=None, gaps=None):
     """Score hypothesis text against reference text. terms are named terms (strings) whose hits are counted. marks
     (one b/s/u per reference token, backing_mask's) and gaps (ref_gaps') add the backed-only columns; marks that do
     not line up with the reference's tokens in this mode raise ValueError."""
-    r, h = tokens(best_guess(ref), mode), tokens(hyp, mode)
+    rg = best_guess(ref)
+    r, h = tokens(rg, mode), tokens(hyp, mode, rg)
     ops = align(r, h)
     kinds = Counter(k for k, _, _ in ops)
     c = Clip(mode, len(r), kinds["S"], kinds["D"], kinds["I"], ops, guesses=len(uncertain_spans(ref)))
@@ -554,7 +593,8 @@ def deletions(ref, hyp, mode="folded"):
     filler), `repeat` (inside an immediate 1–4-gram repeat of the reference) and `content` (anything else). Content
     deletions are the gate's deletion count. In `folded` mode fillers and repeats are folded before the alignment,
     and 一二三 against 123 is no deletion at all; `asrbench` mode keeps them, for parity with `megameet score`."""
-    rw, hw = tokens(best_guess(ref), mode), tokens(hyp, mode)
+    rg = best_guess(ref)
+    rw, hw = tokens(rg, mode), tokens(hyp, mode, rg)
     mask = _repeat_mask(rw)
     out = Counter(filler=0, repeat=0, content=0)
     i = 0
@@ -566,15 +606,18 @@ def deletions(ref, hyp, mode="folded"):
     return out
 
 
-def ref_gaps(ref_tokens, family_texts, mode="folded"):
-    """{gap: {token: families}}: the tokens each family's outputs insert between reference tokens gap-1 and gap. A
-    family counts once however many outputs it has. family_texts should hold the comparison's voters only."""
+def ref_gaps(ref, family_texts, mode="folded"):
+    """{gap: {token: families}}: the tokens each family's outputs insert between reference tokens gap-1 and gap, ref
+    being the reference text. A family counts once however many outputs it has. family_texts should hold the
+    comparison's voters only."""
+    rg = best_guess(ref)
+    ref_tokens = tokens(rg, mode)
     out = {}
     for texts in family_texts.values():
         seen = set()
         for t in texts:
             i = 0
-            for k, _r, h in align(ref_tokens, tokens(t, mode)):
+            for k, _r, h in align(ref_tokens, tokens(t, mode, rg)):
                 if k == "I":
                     seen.add((i, h))
                 else:
@@ -608,12 +651,13 @@ def by_segment(ref, parts, mode="folded", marks=None):
     the segment where it begins, when that segment holds EVENT_SEGMENT or more reference tokens and, with marks,
     EVENT_BACKED or more of the run's tokens are backed. Returns {"cats": {category: {ref, err, cdel, events}},
     "events": [{segment, category, start, len, backed}]}; segment is 1-based."""
-    r = tokens(best_guess(ref), mode)
+    rg = best_guess(ref)
+    r = tokens(rg, mode)
     if marks is not None and len(marks) != len(r):
         marks = None
     hyp, seg_of, bounds = [], [], []
     for k, (text, _cat, end) in enumerate(parts):
-        t = tokens(text or "", mode)
+        t = tokens(text or "", mode, rg)
         hyp += t
         seg_of += [k] * len(t)
         if k < len(parts) - 1:

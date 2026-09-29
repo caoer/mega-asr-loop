@@ -37,6 +37,19 @@ def test_numerals_are_no_content_deletion_in_folded():
     assert S.deletions("电话是一二三", "电话是123")["content"] == 0            # folded is the default
 
 
+def test_a_hypothesis_repeat_collapses_only_where_the_reference_repeats_it():
+    ref, hyp = "先 deployed 的 deploy 的版本", "先 deploy 的 deploy 的版本"   # the reference writes the phrase differently
+    assert S.deletions(ref, hyp)["content"] == 0                          # the words said are no deletion
+    assert S.score(ref, hyp, "folded").errors == 1                        # deployed → deploy
+    assert B.votes(ref, {"whisper": [hyp]}) == {"whisper": "1011111"}    # a voter's repeat holds its tokens too
+    assert S.tokens("我们我们去", "folded", "我们我们去") == ["我", "们", "去"]  # a repeat in both still folds
+    assert S.score("我们我们去", "我们去", "folded").errors == 0            # the reference's own repeat folds
+    assert S.score("我们去", "我们我们去", "folded").ins == 2               # a repeat only the hypothesis has is said
+    # the reference's repeat elsewhere does not fold the hypothesis's here
+    assert S.deletions("we can we can start, so we can maybe ship", "we can start, so we can we can ship")["content"] == 0
+    assert S.deletions("房间是三零一", "房间是301 301")["content"] == 0     # numerals still give 0
+
+
 def test_a_reference_gap_insertion_scores_ref_gap():
     ref, heard = "我们明天开会", "我们明天早上开会"            # the reference lacks 早上; two families heard it
     texts = {"whisper": [heard], "qwen": [heard + "吧"], "funasr": [heard]}

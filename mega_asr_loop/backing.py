@@ -86,9 +86,10 @@ class TooLong(Exception):
     pass
 
 
-def vote(ref, text, mode=MODE):
-    """One output's vote over the reference tokens `ref`: '1' where the alignment matches the token, else '0'."""
-    hyp = tokens(t2s(text), mode)
+def vote(ref, text, mode=MODE, against=None):
+    """One output's vote over the reference tokens `ref` (of the label text `against`, whose repeats the output's
+    `folded` tokens may collapse): '1' where the alignment matches the token, else '0'."""
+    hyp = tokens(t2s(text), mode, None if against is None else t2s(best_guess(against)))
     if len(ref) * len(hyp) > MAX_CELLS:
         raise TooLong(f"{len(ref)} × {len(hyp)} tokens")
     return "".join("1" if k == "=" else "0" for k, _r, _h in align(ref, hyp) if k != "I")
@@ -101,7 +102,7 @@ def votes(text, family_texts, mode=MODE):
     for fam in sorted(family_texts):
         hit = [False] * len(ref)
         for t in family_texts[fam]:
-            hit = [a or c == "1" for a, c in zip(hit, vote(ref, t, mode))]
+            hit = [a or c == "1" for a, c in zip(hit, vote(ref, t, mode, text))]
         out[fam] = "".join("1" if a else "0" for a in hit)
     return out
 
@@ -121,7 +122,7 @@ def comparison(families, lab, texts, candidate=None, exclude=(), mode=MODE):
     score.Unmeasured below 2 voters."""
     m = mask(families, lab, candidate, exclude)
     voters = {f: ts for f, ts in texts.items() if f in m["voters"]}
-    return m["marks"], ref_gaps(label_tokens(lab["text"], mode), voters, mode), m["voters"]
+    return m["marks"], ref_gaps(t2s(best_guess(lab["text"])), voters, mode), m["voters"]
 
 
 def for_score(families, labels):

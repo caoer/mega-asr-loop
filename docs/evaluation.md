@@ -54,7 +54,7 @@ insertions for hearing it. Two things follow.
 | `normalized` | case, punctuation, fillers, Chinese numerals starting with a digit or 十, `-`/`_` in words, 她/它 → 他 | calibration: agreement between readers, `errors` spans |
 | `verbatim` | nothing but NFKC | side counts: punctuation, fillers, erhua (儿), case |
 | `asrbench` | mega-asr's `asrbench score` exactly: number words, 的/地/得, spelled letters, a letter–digit split | parity with `megameet score` and asrbench |
-| `folded` | traditional → simplified first, then `asrbench` plus disfluency folding (extra fillers, immediate repeats) and one way of writing every number | the gate (the default) |
+| `folded` | traditional → simplified first, then `asrbench` plus disfluency folding (extra fillers; immediate repeats, a hypothesis's only where the reference repeats that n-gram at the aligned place) and one way of writing every number | the gate (the default) |
 
 Each fold hides a real difference on purpose, so two modes never share a table:
 
