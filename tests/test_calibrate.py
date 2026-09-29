@@ -86,6 +86,17 @@ def test_a_round_is_drawn_once_and_no_split_says_so(tmp_path):
         sample.draw([{k: v for k, v in take(1, "dev", "zh").items() if k != "split"}], CONF)
 
 
+def test_a_source_round_draws_only_that_kind_and_drops_other_kinds_forced_ids(tmp_path):
+    sw = [take(500 + i, "dev", "en", source={"kind": "superwhisper", "wav": f"/data/sw/{i}.wav", "day": "2025-10-01"})
+          for i in range(6)]
+    conf = {**CONF, "force": ["mv:20260302-000030", "mv:20260302-000505", "mv:20260302-099999"]}
+    out, rep = sample.run(tmp_path, pool() + sw, conf, "sw1", source="superwhisper")
+    assert {s["id"] for s in out} == {r["id"] for r in sw}  # dev en: every take, since 6 < the split's size
+    assert rep["pool"] == 6 and rep["ineligible"] == {}
+    assert rep["missing_force"] == ["mv:20260302-099999"]  # the megavoice id is out of the round, not missing
+    assert [s["forced"] for s in out if s["id"] == "mv:20260302-000505"] == [True]
+
+
 def profile(tmp_path, data, command=""):
     (tmp_path / "vocabulary.tsv").write_text("Zephyr\tthe build service\nQuillbase\tthe search index\n")
     (tmp_path / "hotwords.txt").write_text("Lumen\nZephyr\n")

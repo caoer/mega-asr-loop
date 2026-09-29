@@ -116,8 +116,9 @@ def cmd_calibrate(a):
     root = C.ensure_data_root(cfg["profile"]["data"])
     try:
         if a.action == "sample":
-            out, rep = sample.run(root, record.load(root).values(), cfg["calibrate"], a.round)
-            print(f"calibrate sample: round {a.round}: {len(out)} takes, {rep['minutes']} min, from a pool of "
+            out, rep = sample.run(root, record.load(root).values(), cfg["calibrate"], a.round, a.source)
+            print(f"calibrate sample: round {a.round}{f' ({a.source} takes)' if a.source else ''}: "
+                  f"{len(out)} takes, {rep['minutes']} min, from a pool of "
                   f"{rep['pool']}; {rep['batches']} batch(es), {rep['review']} for the reviewer")
             for k, v in rep["strata"].items():
                 print(f"  {k}: {v['drawn']} of {v['pool']}" + (f" ({v['forced']} forced)" if v["forced"] else ""))
@@ -593,6 +594,8 @@ def build_parser():
     p.add_argument("--evidence", help="audit: what the audit reader used (e.g. listener)")
     p.add_argument("--lean", help="audit: the engine the gate references lean towards, when known (e.g. base)")
     p.add_argument("--review", action="store_true", help="annotate: run the blind reviewer's packet")
+    p.add_argument("--source", choices=sorted(C.SOURCE_KINDS),
+                   help="sample: draw only takes from this source kind (a corpus's own round)")
     p.set_defaults(fn=cmd_calibrate)
 
     p = sub.add_parser("errors", help="error spans per engine, classified into classes with fix routes: packets, "
