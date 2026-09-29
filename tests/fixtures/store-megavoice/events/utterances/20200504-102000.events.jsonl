@@ -1,0 +1,4 @@
+{"v":1,"at":"2020-05-04T10:20:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T10:20:00.000+08:00","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo"}
+{"v":1,"at":"2020-05-04T10:20:40.000+08:00","ev":"stop","kind":"auto","dur_s":40.0}
+{"v":1,"at":"2020-05-04T10:20:40.500+08:00","ev":"text","engine":"funasr","raw_chars":30,"chars":30,"failed_chunks":1,"latency_ms":480,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio":"main"}
+{"v":1,"at":"2020-05-04T10:20:41.900+08:00","ev":"deliver","n":1,"via":"auto","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"ok":true,"chars":30,"submit":"none","source":"delivered","text":"河边的柳树发芽了，风有点凉……"}

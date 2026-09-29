@@ -1,0 +1,4 @@
+{"v":1,"at":"2020-05-04T09:20:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T09:20:00.000+08:00","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo"}
+{"v":1,"at":"2020-05-04T09:20:05.000+08:00","ev":"stop","kind":"cancel","dur_s":5.0}
+{"v":1,"at":"2020-05-04T09:20:05.050+08:00","ev":"hold","why":"cancelled"}
+{"v":1,"at":"2020-05-04T09:20:05.500+08:00","ev":"text","engine":"funasr","raw_chars":12,"chars":12,"latency_ms":480,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio":"main"}

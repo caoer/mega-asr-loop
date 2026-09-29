@@ -86,6 +86,13 @@ def _table(row, key, what, rid, keys=None):
         _fields(t, keys, what, f"{rid} {key}:")
 
 
+def cancelled(row):
+    """A take the user cancelled and that was not delivered since: flagged `cancelled` and not `resent`. Exports,
+    gates and reports leave it out; a cancelled take that was resent is real dictation."""
+    flags = row.get("flags") or []
+    return "cancelled" in flags and "resent" not in flags
+
+
 def validate(row, stored=False, schema=V):
     """A take row: a table with a well-formed id and only the fields docs/record.md names. `stored` rows must carry
     `v`; `schema=1` checks a row as the schema-1 store held it (for `migrate`)."""

@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .devices import CLASSES, is_known
+from .record import cancelled
 
 DUR_BINS = ((0, 3), (3, 10), (10, 30), (30, 60), (60, 120), (120, math.inf))  # seconds, [lo, hi): audio-mining's
 KIND_OF_PREFIX = {"mv": "megavoice", "sp": "spokenly", "dir": "folder", "sw": "superwhisper"}
@@ -31,8 +32,8 @@ def day(row):
 
 
 def has_text(row):
-    """Transcribable: a reference or an output with text, and not a cancelled take."""
-    if "cancelled" in row.get("flags", []):
+    """Transcribable: a reference or an output with text, and not a cancelled take that was not resent."""
+    if cancelled(row):
         return False
     if ((row.get("reference") or {}).get("text") or "").strip():
         return True
@@ -127,7 +128,7 @@ def inventory_md(rows, overlap=None):
         days = sorted(d for d in map(day, rs) if d)
         tx = [r for r in rs if has_text(r)]
         bad = sum(1 for r in rs if (r.get("audio") or {}).get("error") or dur(r) is None)
-        canc = sum(1 for r in rs if "cancelled" in r.get("flags", []))
+        canc = sum(1 for r in rs if cancelled(r))
         trs.append((k, _n(len(rs)), _h(hours(rs)), f"{days[0]} → {days[-1]}" if days else "—",
                     f"{_n(len(tx))} / {_h(hours(tx))}", _n(canc), _n(bad)))
     trs.append(("**all**", _n(len(rows)), _h(hours(rows)), "", f"{_n(sum(map(has_text, rows)))} / "

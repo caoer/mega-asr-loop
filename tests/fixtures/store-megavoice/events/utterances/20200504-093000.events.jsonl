@@ -1,0 +1,9 @@
+{"v":1,"at":"2020-05-04T09:30:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T09:30:00.000+08:00","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo","prev":{"id":"20200504-092000","gap_s":595.0}}
+{"v":1,"at":"2020-05-04T09:30:00.900+08:00","ev":"no_signal","after_s":0.7}
+{"v":1,"at":"2020-05-04T09:30:01.000+08:00","ev":"backup_on","after_s":0.8}
+{"v":1,"at":"2020-05-04T09:30:06.000+08:00","ev":"stop","kind":"cancel","dur_s":6.0}
+{"v":1,"at":"2020-05-04T09:30:06.050+08:00","ev":"hold","why":"cancelled"}
+{"v":1,"at":"2020-05-04T09:30:06.500+08:00","ev":"text","engine":"funasr","raw_chars":14,"chars":14,"latency_ms":480,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio":"main"}
+{"v":1,"at":"2020-05-04T09:30:20.900+08:00","ev":"deliver","n":1,"via":"hotkey","target":{"kind":"app","app":"Notes","pid":5151,"bundle_id":"com.example.notes","title":"Groceries"},"ok":true,"chars":14,"submit":"none","source":"delivered"}
+{"v":1,"at":"2020-05-04T09:31:00.000+08:00","ev":"seen"}
+{"v":1,"at":"2020-05-04T09:32:00.000+08:00","ev":"retranscribe","n":1,"engine":"doubao","model":"bigmodel","raw":"春天的公园开满了花。","text":"春天的公园开满了花。","latency_ms":620}

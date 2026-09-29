@@ -73,7 +73,7 @@ def evidence(row, ctx_chars=1200):
     matched = link.get("status") == "matched" or ctx.get("sent_text") is not None
     return {"id": row["id"], "split": _tag(row.get("split")), "lang": _tag(row.get("lang")),
             "day": (row.get("source") or {}).get("day"), "dur_s": (row.get("audio") or {}).get("dur_s"),
-            "flags": [f for f in row.get("flags", []) if f in ("cancelled", "empty", "mic-test", "overlap")],
+            "flags": [f for f in row.get("flags", []) if f in ("cancelled", "resent", "empty", "mic-test", "overlap")],
             "outputs": outs, "label": ref.get("text") if ref.get("tier") == "label" else None,
             "linked": matched, "sent_text": ctx.get("sent_text") if matched else None,
             "edited": bool(ctx.get("edited")) if matched else None,

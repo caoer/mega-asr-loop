@@ -128,12 +128,13 @@ def _tag(v):
 
 
 def eligible(row, tier):
-    """A take a gate can score: a readable 16 kHz WAV, not cancelled, a reference at or above tier."""
+    """A take a gate can score: a readable 16 kHz WAV, not cancelled (unless resent), a reference at or above
+    tier."""
     ref = row.get("reference") or {}
     audio = row.get("audio") or {}
     return bool((ref.get("text") or "").strip()) and ref.get("tier") in G.TIERS \
         and G.TIERS.index(ref["tier"]) >= G.TIERS.index(tier) and bool((row.get("source") or {}).get("wav")) \
-        and bool(audio.get("sha256")) and not audio.get("error") and "cancelled" not in (row.get("flags") or [])
+        and bool(audio.get("sha256")) and not audio.get("error") and not R.cancelled(row)
 
 
 def gate_takes(rows, tier):

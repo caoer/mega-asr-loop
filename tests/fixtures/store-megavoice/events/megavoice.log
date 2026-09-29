@@ -1,0 +1,7 @@
+2020/05/04 08:59:00.000000 serve: asr funasr resident (llm /opt/funasr/models/qwen3-0.6b-q8_0.gguf, gpu 0, enc f16, vad on, threads 8), takes up to 1m0s decoded whole, longer ones in chunks at 700ms pauses, 30s max; takes stop after 5m0s
+2020/05/04 09:00:00.000100 session: recording 20200504-090000 from Desk Mic
+2020/05/04 09:00:00.180000 session: 20200504-090000: target locked: herdr pane p-3, 180 ms after the tap
+2020/05/04 09:10:00.000100 session: recording 20200504-091000 from Desk Mic
+2020/05/04 09:20:05.000000 session: cancelled 20200504-092000
+2020/05/04 10:40:00.000100 session: recording 20200504-104000 from Desk Mic; target locked: Notes
+2020/05/04 10:40:02.000000 session: cancelled 20200504-104000

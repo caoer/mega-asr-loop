@@ -6,7 +6,7 @@ either side fails a test rather than a run.
 
 | # | contract | the loop's side | the test that holds it |
 |---|---|---|---|
-| I1 | the store layout and log lines | `sources/megavoice.py` | `tests/test_sources.py`: `test_megavoice_every_field`, `test_megavoice_device_is_the_input_record_the_log_or_unknown`, `test_megavoice_compare_record_labels_and_log` on `tests/fixtures/store-megavoice/` |
+| I1 | the store layout and log lines | `sources/megavoice.py` | `tests/test_sources.py`: `test_megavoice_every_field`, `test_megavoice_device_is_the_input_record_the_log_or_unknown`, `test_megavoice_compare_record_labels_and_log` on `tests/fixtures/store-megavoice/`; the record: `test_megavoice_record_every_event_kind_lands_in_context_events`, `test_megavoice_torn_record_reads_up_to_the_torn_line`, `test_megavoice_cancelled_then_resent_is_exported`, `test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole`, `test_megavoice_take_without_a_record_reads_as_today` on `tests/fixtures/store-megavoice/events/` |
 | I2 | `megavoice replay` | `engines/megavoice.py` | `tests/test_engines.py`: `test_megavoice_one_replay_dir_per_process_and_ids_mapped_back`, `test_the_engine_stays_pinned`, `test_a_foreign_lock_refuses_the_replay_dir`, against `tests/fake-megavoice` |
 | I3 | the settings a candidate may change, and the vocabulary files | `tune/`, `post.py` | `tests/test_tune.py`: `test_post_matches_megavoice_on_the_fixture_table` (outputs generated once with megavoice), `test_settings_candidate_goes_through_the_engine_and_never_touches_the_live_config` |
 | I4 | the FunASR root and the resident protocol | `engines/funasr_cli.py`, `recipes/funasr-nano/prepare.py` | `tests/test_engines.py`: `test_funasr_cli_resident`, `test_funasr_cli_restarts_a_dead_process`; `tests/test_lora.py` (prepare) — against `tests/fake-engine` |
@@ -22,13 +22,28 @@ Under `store.data` (default `~/.local/share/megavoice/utterances`), one set of f
 - `<ts>.input.json`: the capture device (`source` local, ssh or remote; `name`, `uid`, `transport`, `host`, `pcm`,
   `channel`), written by every take since mega-asr `6ee558a`. An older take's device is the log's `from <device>`
   where the log names one, else unknown;
-- `<ts>.compare.json` in compare mode: every engine's answer for the take.
+- `<ts>.compare.json` in compare mode: every engine's answer for the take;
+- `<ts>.events.jsonl`, the take's record: append-only, one JSON object per line, `{"v":1,"at":…,"ev":…}` and the
+  ev's fields. `v` on a line is the event format's version, not the take row's schema `v`; `at` is RFC 3339 with
+  milliseconds and offset. The evs: `start` (`trigger`, `tap_at`, `target {kind, pane, workspace, app, pid,
+  bundle_id, title}`, `engine`, `model`, `build`, `prev {id, gap_s}`), `mic_live`, `no_signal`, `backup_on`
+  (`after_s`), `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown, `why`, `dur_s`), `send_on`,
+  `text` (`engine`, `raw_chars`, `chars`, `failed_chunks`, `latency_ms`, `stream_err`, `sha256`, `audio`), `hold`
+  (`why` cancelled/deliver_failed/asr_failed/interrupted/empty), `deliver` (`n`, `via` auto/hotkey/page/cli,
+  `caller`, `target`, `ok`, `err`, `chars`, `received`, `submit`, `source`, `text`), `recover`, `retranscribe`
+  (`n`, `engine`, `model`, `raw`, `text`, `latency_ms`, `err`), `seen`. A line that does not parse, such as one a
+  crash cut, is skipped. A take under 0.3 s keeps its record and loses its WAV; the loop lists takes by WAV.
 
 Beside the store, `labels.jsonl` holds the compare panel's labels; a take's last row is its label. The serve log
-(`~/Library/Logs/megavoice.log`) gives each take's target app, `session: recording <ts>[ from <device>]; target
-locked: <app>`, and the engine in force, from the last `serve: asr <engine> …` before the take. A serve start
-(`serve: pid …`) with no `serve: asr` line is a build from before megavoice logged its engine, when FunASR was its
-only one.
+(`~/Library/Logs/megavoice.log`) gives each take's target, `session: recording <ts>[ from <device>]; target
+locked: <app>`, or, from the build that writes records, `session: recording <ts>[ from <device>]` and `session:
+<ts>: target locked: <target>, <n> ms after the tap`; and the engine in force, from the last `serve: asr <engine> …`
+before the take. A serve start (`serve: pid …`) with no `serve: asr` line is a build from before megavoice logged
+its engine, when FunASR was its only one. `session: cancelled <ts>` and `session: recovered <ts>` flag a take.
+
+The record comes first, the log for a take without one. The loop writes the whole record into `context.events`
+on every run, the take's present state into `context.outcome` (docs/record.md § Outcome and flags of a megavoice take), and the flags the
+record gives; `context.target` stays the string megavoice logs, else the one it would log for `start.target`.
 
 ## I2: replay
 

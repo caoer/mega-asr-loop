@@ -20,7 +20,7 @@ own root label. When a take has any segment label or dropped segment, it goes by
 are exported with it, the rest are left out and counted per category (`segments_left_out`), and a take left with
 none is skipped. Otherwise the recipe slices the take's text over all its segments.
 
-A take is exported when it is in `dev`, not excluded by `select`, not flagged cancelled, has readable audio and a
+A take is exported when it is in `dev`, not excluded by `select`, not cancelled unless resent, has readable audio and a
 label, and, when the speakers step measured it, is `single`. `train` and `valid` are drawn inside `dev` by whole
 days (by take when undated). export.json lists every label id and decision id the export used.
 """
@@ -72,7 +72,7 @@ def why_not(row, speakers):
         return "held out" if (row.get("split") or {}).get("tag") == "heldout" else "no split"
     if (row.get("selection") or {}).get("tag") == "exclude":
         return "excluded by select"
-    if "cancelled" in (row.get("flags") or []):
+    if R.cancelled(row):
         return "cancelled"
     if not (row.get("source") or {}).get("wav") or (row.get("audio") or {}).get("error"):
         return "no readable audio"

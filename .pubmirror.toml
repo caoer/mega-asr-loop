@@ -87,6 +87,56 @@ path = "tests/fixtures/store-megavoice/transcripts/proj-nimbus/sess-1.jsonl"
 sha256 = "5ab43572de45b7097c772900cc9be5d6241b0bdee0c960035bac5f331afa98c7"
 provenance = "fabricated agent transcript for a fictional project (Nimbus)"
 
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-090000.events.jsonl"
+sha256 = "07d3417ae850c56718fa9478ca87fc94b4863d083df29e7e60d402e6d81d438e"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-091000.events.jsonl"
+sha256 = "765fdf9d6bc6f6544fa83455795a5c95ac85988c2b86f5eba15f37d5c32c1c51"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-092000.events.jsonl"
+sha256 = "532a9b28700148e328abf37c09cd0ae93246ed03062d70129efd2259c74b894c"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-093000.events.jsonl"
+sha256 = "3891d2e76bbbaf5f9f3d0bea0d8a35befc7b378a4143696ee817d7c8008d0308"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-094000.events.jsonl"
+sha256 = "28e9072f542ddaaba2ceecd5b7ca863960be16430c3cabd309257d10fb92cac2"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-095000.events.jsonl"
+sha256 = "de38ea84fb467c5d447f22890fbcf71d98ac5737f8dc8822f74d86627e561088"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-100000.events.jsonl"
+sha256 = "3c3f8a3e411e92ef006c71bf351d68d90a4874e0f34f1f695e3597ba7d12c09d"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-101000.events.jsonl"
+sha256 = "4b4503e05dc453c1c3b3f6ccfd63089956c648297dcece13d190652b4113dbe7"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-102000.events.jsonl"
+sha256 = "9848d7ffbdbaedaa77d9b9462f24ea694a81a054d88a7c3c52b7d74c1660afea"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
+[[fixture]]
+path = "tests/fixtures/store-megavoice/events/utterances/20200504-103000.events.jsonl"
+sha256 = "033887d32cd27f13b4bdea6f498ab37a212a3ce5a9fd93b7209c0df977297dd0"
+provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
+
 [[allow]]
 rule = "email"
 match = "git@github.com"

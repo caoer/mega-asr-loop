@@ -34,11 +34,26 @@ fields, each written by the step named, and `v: 2`:
 | `lang` | `zh`/`en`/`mixed`/`none`, `latin_ratio`, rule version | quality |
 | `outputs[]` | `{engine, model, kind: recorded\|decoded, path: whole\|chunked, text_raw, text, config_sha, at, latency_ms, error, segments}`; `segments[]` is the text of each segment the engine decoded (`{n, start_s, end_s, category, origin, text_raw, text}`, plus `segment`, the store segment's id, and `latency_ms`, `error` from `funasr-cli`; `megavoice` reports replay's own chunks); recorded outputs are the source's own labels and delivered texts; `delivered: true` marks the text megavoice delivered | source, engines |
 | `reference` | the view of the take's resolved label: `{text, uncertain[], tier, convention, batch, reviewed, agreement, label}`, `label` the label row's id; tiers `label` > `reviewed` > `edit` > `consensus` (never `engine`), and a rerun never replaces a stronger tier with a weaker one; `calibrate collect` adds the annotator's `source` and `notes` and `resolved` (docs/calibration.md). The labels themselves are labels.jsonl (docs/dataset.md) | source (`label`, `edit`), calibrate, `labels resolve` |
-| `context` | megavoice only: `target`; with `transcripts`, the conversation `link` (status, kind exact/fuzzy, turn) and, when matched, `sent_text`, `edited`, `prev_turn` tail | source |
+| `context` | megavoice only: `target`, the target string megavoice logs; `events[]`, the take's record (`<ts>.events.jsonl`, docs/megavoice.md I1) verbatim, whole on every run; `outcome`, § Outcome; with `transcripts`, the conversation `link` (status, kind exact/fuzzy, turn) and, when matched, `sent_text`, `edited`, `prev_turn` tail | source |
 | `speaker` | `{class: single\|multi\|unsure, score, method}` | speakers |
 | `split` | `{tag: dev\|heldout, rule}`, the rule `<unit>/<salt>/<fraction>` (unit `day`, or `day-engine` for megavoice); assigned once and never moved; `train`/`valid` are drawn by `export`, inside `dev` only | split |
 | `selection` | `{tag: keep\|exclude, clause: a\|b\|c\|null, why, assessed, n_engines (voting families, docs/dataset.md § Families and backing), min_d, rule}`, recomputed on every `select` | select |
-| `flags[]` | `cancelled`, `empty`, `mic-test`, `after-snapshot`, `overlap`, … | any step |
+| `flags[]` | `cancelled`, `resent`, `deliver-failed`, `recovered`, `empty`, `mic-test`, `after-snapshot`, `overlap`, … | any step |
+
+### Outcome and flags of a megavoice take
+
+A take with a record carries `context.outcome {stop, delivered, held, resends}`, its present state as megavoice
+derives it: `stop` the stop line's kind (null before one); `delivered` true when its last hold or deliver line left
+the text delivered; otherwise `held`, why it is held: `cancelled`, `empty`, `deliver_failed`, `asr_failed`,
+`interrupted` or `incomplete` (its own delivery went out with failed chunks); both unset while the take records or
+transcribes; `resends` the deliveries after its own. The outcome is rewritten whole on every run, so a resend moves
+it. A line's `v` in `context.events` is the event format's version, not the row's `v`.
+
+Flags are history and only accumulate: a rerun never clears one. From the record: `cancelled`, the user pressed
+cancel; `resent`, a held take delivered later; `deliver-failed`, a delivery that failed, even when a later one
+landed; `recovered`, a take a restart cut. A take without a record takes `cancelled` and `recovered` from the log.
+`export`, the gates and the reports leave out a take that is `cancelled` and not `resent`; a cancelled take that
+was resent is dictation.
 
 ### Device
 

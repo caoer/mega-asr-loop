@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import shutil
 import struct
@@ -9,7 +10,7 @@ import pytest
 
 from fakewav import write_wav
 from mega_asr_loop import config as C
-from mega_asr_loop import devices, inventory, report
+from mega_asr_loop import devices, export, inventory, predict, report
 from mega_asr_loop import record as R
 from mega_asr_loop import sources as S
 from mega_asr_loop.sources import folder, link, megavoice, spokenly
@@ -165,6 +166,108 @@ def test_megavoice_without_transcripts_or_log(tmp_path, data):
     assert notes == [f"log not found: {data / 'store-megavoice' / 'megavoice.log'}"]
     assert rows["mv:20260301-091500"]["outputs"][0]["engine"] == "unknown"
     assert rows["mv:20260301-093000"]["outputs"][0]["engine"] == "doubao"  # the compare record still names it
+
+
+EV = "20200504-"  # tests/fixtures/store-megavoice/events: one take per final state, each with its record
+
+
+@pytest.fixture
+def events_store(tmp_path):
+    """The record fixture copied, with its WAVs generated, and a profile reading it."""
+    d = tmp_path / "ev"
+    shutil.copytree(FIX / "store-megavoice" / "events", d)
+    stamps = {p.name.split(".")[0] for p in (d / "utterances").iterdir()}
+    for stamp in stamps:
+        write_wav(d / "utterances" / f"{stamp}.wav", 1.0)
+    p = tmp_path / "config.toml"
+    p.write_text(f"[profile]\ndata = '{tmp_path / 'root'}'\n"
+                 f"[[source]]\nkind = 'megavoice'\nstore = '{d / 'utterances'}'\nlog = '{d / 'megavoice.log'}'\n")
+    return d, C.load(p)
+
+
+def event_rows(events_store):
+    d, cfg = events_store
+    rows, notes = megavoice.rows(cfg["source"][0], cfg, {}, workers=1)
+    return {r["id"][len("mv:" + EV):]: r for r in rows}, notes
+
+
+def outcome(stop, delivered, held, resends=0):
+    return {"stop": stop, "delivered": delivered, "held": held, "resends": resends}
+
+
+def test_megavoice_record_every_event_kind_lands_in_context_events(events_store):
+    rows, notes = event_rows(events_store)
+    assert notes == [f"mv:{EV}103000: 1 unreadable line(s) in its record, skipped"]
+    u = events_store[0] / "utterances"
+    for t, r in rows.items():
+        R.validate(r)
+        if t != "104000":
+            lines = (u / f"{EV}{t}.events.jsonl").read_text(encoding="utf-8").splitlines()
+            assert r["context"]["events"] == [json.loads(x) for x in lines[:3 if t == "103000" else None]]
+            assert r["source"]["files"]["events"] == str(u / f"{EV}{t}.events.jsonl")
+    kinds = {e["ev"] for r in rows.values() for e in r["context"].get("events", [])}
+    assert kinds == {"start", "mic_live", "no_signal", "backup_on", "stop", "send_on", "text", "hold", "deliver",
+                     "recover", "retranscribe", "seen"}
+    got = {t: (r["context"].get("outcome"), r["flags"]) for t, r in rows.items()}
+    assert got == {
+        "090000": (outcome("tap", True, None), []),  # sent
+        "091000": (outcome("tap", True, None), []),  # pasted
+        "092000": (outcome("cancel", False, "cancelled"), ["cancelled"]),
+        "093000": (outcome("cancel", True, None, 1), ["cancelled", "resent"]),
+        "094000": (outcome("tap", False, "empty"), ["empty"]),
+        "095000": (outcome("tap", False, "deliver_failed"), ["deliver-failed"]),
+        "100000": (outcome("tap", False, "asr_failed"), []),
+        "101000": (outcome(None, False, "interrupted"), ["recovered"]),
+        "102000": (outcome("auto", False, "incomplete"), []),
+        "103000": (outcome("tap", False, None), []),  # torn before its delivery: still transcribing
+        "104000": (None, ["cancelled"]),  # no record
+    }
+    # context.target stays the string megavoice logs; a take the log does not name takes it from the start line
+    assert rows["090000"]["context"]["target"] == "herdr pane p-3"
+    assert rows["091000"]["context"]["target"] == 'Notes (com.example.notes) "Groceries"'
+    assert rows["101000"]["outputs"][0]["engine"] == "funasr"
+
+
+def test_megavoice_torn_record_reads_up_to_the_torn_line(events_store):
+    rows, _ = event_rows(events_store)
+    r = rows["103000"]
+    assert [e["ev"] for e in r["context"]["events"]] == ["start", "stop", "text"]
+    assert r["outputs"][0]["text"] == "晚饭做了番茄炒蛋。"
+
+
+def test_megavoice_cancelled_then_resent_is_exported(events_store):
+    rows, _ = event_rows(events_store)
+    resent, held = rows["093000"], rows["092000"]
+    for r in (resent, held):
+        r.update(split={"tag": "dev"}, reference={"text": "春天的公园开满了花。", "tier": "label"})
+    assert "cancelled" in resent["flags"] and "resent" in resent["flags"]
+    assert export.why_not(resent, "any") is None and predict.eligible(resent, "label") and report.has_text(resent)
+    assert export.why_not(held, "any") == "cancelled" and not predict.eligible(held, "label")
+    assert not report.has_text(held)
+
+
+def test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole(events_store):
+    d, cfg = events_store
+    S.ingest(cfg, workers=1)
+    rid = f"mv:{EV}092000"
+    before = R.load(cfg["profile"]["data"])[rid]
+    assert before["context"]["outcome"] == outcome("cancel", False, "cancelled")
+    with open(d / "utterances" / f"{EV}092000.events.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"v":1,"at":"2020-05-04T09:25:00.000+08:00","ev":"deliver","n":1,"via":"page",'
+                '"target":{"kind":"clipboard"},"ok":true,"chars":12,"submit":"none","source":"delivered"}\n')
+    S.ingest(cfg, workers=1)
+    after = R.load(cfg["profile"]["data"])[rid]
+    assert after["context"]["outcome"] == outcome("cancel", True, None, 1)
+    assert [e["ev"] for e in after["context"]["events"]] == ["start", "stop", "hold", "text", "deliver"]
+    assert after["flags"] == ["cancelled", "resent"]
+
+
+def test_megavoice_take_without_a_record_reads_as_today(events_store):
+    rows, _ = event_rows(events_store)
+    r = rows["104000"]
+    assert r["context"] == {"target": "Notes"} and r["flags"] == ["cancelled"]
+    assert "events" not in r["source"]["files"] and r["device"] == {"name": "Desk Mic", "record": "serve log",
+                                                                    "known": True}
 
 
 def test_spokenly(tmp_path, data):

@@ -1,0 +1,5 @@
+{"v":1,"at":"2020-05-04T09:50:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T09:50:00.000+08:00","target":{"kind":"app","app":"Notes","pid":5151,"bundle_id":"com.example.notes","title":"Groceries"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo"}
+{"v":1,"at":"2020-05-04T09:50:04.000+08:00","ev":"stop","kind":"tap","dur_s":4.0}
+{"v":1,"at":"2020-05-04T09:50:04.500+08:00","ev":"text","engine":"funasr","raw_chars":10,"chars":10,"latency_ms":480,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio":"main"}
+{"v":1,"at":"2020-05-04T09:50:04.900+08:00","ev":"deliver","n":1,"via":"auto","target":{"kind":"app","app":"Notes","pid":5151,"bundle_id":"com.example.notes","title":"Groceries"},"ok":false,"chars":10,"submit":"none","source":"delivered","err":"the window is gone"}
+{"v":1,"at":"2020-05-04T09:50:04.950+08:00","ev":"hold","why":"deliver_failed"}
