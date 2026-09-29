@@ -51,18 +51,27 @@ mega-asr-loop verify --run lr1 --candidate a-best              # 7. once, on hel
 
 **1. Labels.** The training labels are the export the run's gate names, so the
 label-convention check at `predict new` sees exactly what trains. A label is a
-take's reference at a tier you pick, or one recognizer's output
-(`--label <engine>`); every label carries its convention, who wrote it and
-how. Held-out takes never leave for training.
+take's label from the store at a tier you pick (`engine` included, through
+the passes you name with `--pass`), or one recognizer's output (`--label
+<engine>`); every label carries its convention, who wrote it and how, and
+`export.json` lists the label and decision ids. Held-out takes never leave
+for training.
 
 **3. The bundle.** `<data>/lora/<name>/` holds `data/` (the segments, `seg/`,
 `train.jsonl`, `valid.jsonl` and each step's report), `recipe/` (the scripts,
 as the GPU host runs them), `bundle.json` (every input's sha256, the counts,
 the label convention) and `commands.md`. It decodes with the gate engine's
 FunASR root and uses the seal's copies of your corrections, hotwords and
-terms, so the model trains on what the gate measures with. Takes longer than
-the engine's `whole_max` are cut by megavoice's chunker, which needs mega-asr's
-asrbench (`--asrbench`: the binary, or a mega-asr checkout to build it from).
+terms, so the model trains on what the gate measures with. prepare.py
+decodes the store's own segments (`mega-asr-loop segment`, megavoice's
+chunker): the export's, or, for a take the export found uncut, cut at bundle
+time, which needs mega-asr's asrbench (`--asrbench` or `[segment] asrbench`).
+A `whole` segment is decoded as one window; a segment's own label is its text
+when the export gives one, else the take's text is cut where the model's text
+of each chunk ends. After `clean`, the bundle runs `labels ingest-recipe`:
+every kept text and every decision goes back to the store as a derived row of
+pass `clean` on its segment, and `bundle.json` lists those ids beside the
+export's and counts segments and kept ones per category.
 
 **4. The GPU host.** The loop does no remote execution; `commands.md` is the
 runbook for you or your agent: send the bundle, install the pinned toolchain
@@ -91,7 +100,10 @@ engine's `whole_max`, 60 s) stays whole, because megavoice decodes such a take
 as one window and the model should see that window in training. Longer takes
 are cut where megavoice itself cuts them (1.9 s pause, 30 s maximum). Each
 piece is transcribed by today's model, and your text is split at the matching
-places. The output is `segments.jsonl` and `seg/`.
+places. With `--segments` (the loop's bundle passes it) a take is not cut
+here: its store segments are copied and decoded, and each row names its
+store `segment`, `category`, `label` and how its text was sliced. The output
+is `segments.jsonl` and `seg/`.
 
 **Your voice alone.** A dictation model should learn one speaker. The loop's
 `speakers` step (`mega-asr-loop speakers fetch|scan|voice|split`, running this

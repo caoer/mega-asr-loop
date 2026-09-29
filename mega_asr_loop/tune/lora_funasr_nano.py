@@ -1,11 +1,13 @@
 """The lora-funasr-nano tune plugin: a LoRA fine-tune of Fun-ASR-Nano through recipes/funasr-nano/, for a sealed run.
 
-  bundle    the run's training labels (gate.toml `labels`: a folder export) -> prepare.py (whole up to the gate
-            engine's whole_max, longer takes cut at megavoice's chunker, labels realigned) -> terms.py (the term list,
-            from the labels and the sealed vocabulary) -> clean.py (the sealed corrections, hotword prompts, the
-            export's train/valid) -> <data>/lora/<name>/: data/ (train.jsonl, valid.jsonl, seg/, the step reports),
-            recipe/ (the scripts as the GPU host runs them), bundle.json (inputs, counts, the label convention) and
-            commands.md (the GPU host's runbook)
+  bundle    the run's training labels (gate.toml `labels`: a folder export) -> prepare.py over the store's own
+            segments (the export's, or cut now by `segment` for a take the export found uncut; a segment's own label
+            where the export gives one, else the take's text realigned) -> terms.py (the term list, from the labels
+            and the sealed vocabulary) -> clean.py (the sealed corrections, hotword prompts, the export's
+            train/valid) -> `labels ingest-recipe` (clean's texts and decisions back into the store as derived rows)
+            -> <data>/lora/<name>/: data/ (train.jsonl, valid.jsonl, seg/, the step reports), recipe/ (the scripts
+            as the GPU host runs them), bundle.json (inputs, counts per segment category, the label convention, the
+            label and decision ids used and derived) and commands.md (the GPU host's runbook)
   commands  print that runbook. The loop does no remote execution: you or your agent run it on the GPU host you
             choose, and it ends by deleting the data there
   receive   the exports that came back (<bundle>/export/<checkpoint>/qwen3-0.6b-q8_0.gguf) -> one candidate each,
@@ -29,9 +31,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from .. import export as X
+from .. import labels as L
+from .. import migrate as M
 from .. import predict as P
 from .. import record as R
+from .. import segment as S
 from .. import verify as V
 from ..engines.base import BASE, file_sha
 from . import TuneError, candidate_dir, save_candidate
@@ -136,11 +140,48 @@ def _relabel_from(data, names, store, label):
         row = store.get(names.get(s["clip"]))
         if s.get("cut") or not row:
             continue
-        text, c = X.label_of(row, label, "consensus")
-        if text is not None:
-            out.append({"id": s["id"], "text": text})
-            conv[c] += 1
+        lab = L.output_label(row, label)
+        if lab is not None:
+            out.append({"id": s["id"], "text": lab["text"]})
+            conv[lab["convention"]] += 1
     return out, conv
+
+
+def store_segments(cfg, rows, store, asrbench=None):
+    """[{clip, take, label, segments}] for prepare.py --segments: the export's segments of each take, or the store's
+    current cut for a take the export found uncut (cut now when it has none)."""
+    todo = [store[r["id"]] for r in rows if not r.get("segments") and r["id"] in store]
+    cut = {}
+    if todo:
+        spec = os.path.expanduser(asrbench) if asrbench and os.path.isfile(os.path.expanduser(asrbench)) else None
+        try:
+            got, _ = S.ensure(cfg, todo, S.resolve(cfg, spec))
+        except S.SegmentError as e:
+            raise LoraError(f"{e} (bundle trains on the runtime's own segments)") from None
+        cut = {t: [{k: sg[k] for k in ("id", "n", "category", "start_s", "end_s", "wav")} for sg in v]
+               for t, v in got.items()}
+    out = []
+    for r in rows:
+        segs = r.get("segments") or cut.get(r["id"])
+        if not segs:
+            raise LoraError(f"labels: take {r['id']} has no readable audio to cut (`mega-asr-loop segment`)")
+        out.append({"clip": r["name"], "take": r["id"], "label": r.get("label"), "segments": segs})
+    return out
+
+
+def categories(data):
+    """{category: {segments, kept}} over prepare's segments and clean's decisions."""
+    kept = {}
+    if (data / "decisions.jsonl").is_file():
+        for x in (json.loads(y) for y in (data / "decisions.jsonl").read_text(encoding="utf-8").splitlines()
+                  if y.strip()):
+            kept[x["id"]] = x["decision"].split(":")[0] in ("train", "valid")
+    out = {}
+    for sg in (json.loads(y) for y in (data / "segments.jsonl").read_text(encoding="utf-8").splitlines() if y.strip()):
+        c = out.setdefault(sg.get("category") or "uncut", {"segments": 0, "kept": 0})
+        c["segments"] += 1
+        c["kept"] += kept.get(sg["id"], False)
+    return out
 
 
 def bundle(cfg, name, rid, root=None, asrbench=None, cpu=False, tokenizer=None, label_fixes=None, relabel=None,
@@ -177,6 +218,7 @@ def bundle(cfg, name, rid, root=None, asrbench=None, cpu=False, tokenizer=None, 
                         f"needs both (export again with another --valid)")
     root = funasr_root(cfg, eng, root)
     whole = float(snap["engine"]["decode"].get("whole_max_s", 60.0))
+    segs = store_segments(cfg, rows, store, asrbench)
 
     b.mkdir(parents=True, exist_ok=True, mode=0o700)
     rec, data = b / "recipe", b / "data"
@@ -185,8 +227,11 @@ def bundle(cfg, name, rid, root=None, asrbench=None, cpu=False, tokenizer=None, 
     for f in SCRIPTS:
         shutil.copy2(RECIPE / f, rec / f)
     (data / "valid-clips.txt").write_text("".join(n + "\n" for n in valid), encoding="utf-8")
+    (data / "store-segments.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in segs),
+                                               encoding="utf-8")
     takes = [a for p in ("train", "valid") if (labels / p).is_dir() for a in ("--takes", labels / p)]
-    _step("prepare", _python(rec / "prepare.py") + takes + ["--out", data, "--root", root, "--whole", f"{whole:g}"]
+    _step("prepare", _python(rec / "prepare.py") + takes + ["--out", data, "--root", root, "--whole", f"{whole:g}",
+                                                            "--segments", data / "store-segments.jsonl"]
           + (["--asrbench", os.path.expanduser(asrbench)] if asrbench else []) + (["--cpu"] if cpu else []))
 
     vd = run.dir / "vocab"  # the seal's copies: the bundle trains on what the gate measures with
@@ -239,7 +284,15 @@ def bundle(cfg, name, rid, root=None, asrbench=None, cpu=False, tokenizer=None, 
                       "label_fixes": file_sha(os.path.expanduser(label_fixes)) if label_fixes else None,
                       "speaker": speaker or None, "term_floor": term_floor, "clean_args": list(clean_args)},
            "clean": {k: report[k] for k in ("segments", "hours", "train", "valid", "steps")},
-           "replay": {"zh": replay_zh, "en": replay_en}}
+           "categories": categories(data), "replay": {"zh": replay_zh, "en": replay_en}}
+    P._write(b / "bundle.json", json.dumps(out, ensure_ascii=False, indent=1) + "\n")
+    try:  # labels ingest-recipe: clean's texts and decisions become derived rows of the store (bundle.json maps)
+        got = M.import_recipe(cfg["profile"]["data"], data, at=at)
+    except M.MigrateError as e:
+        raise LoraError(f"labels ingest-recipe: {e}") from None
+    out["store"] = {"labels": info.get("labels", []), "decisions": info.get("decisions", []),
+                    "derived_labels": got["label_ids"], "derived_decisions": got["decision_ids"],
+                    "unmapped": got["unmapped"]}
     P._write(b / "bundle.json", json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     P._write(b / "commands.md", runbook(out))
     meta = run.meta()

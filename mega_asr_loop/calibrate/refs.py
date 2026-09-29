@@ -6,8 +6,9 @@ an id, or leaves a `[?` mark unclosed. Annotators' answers go to `refs/batch-N.j
 `review/reviewer.jsonl`; an optional `resolutions.jsonl` (`{"id", "reference", "note"}`) replaces a reference
 once a disagreement is settled.
 
-`collect` writes every annotated take's reference into takes.jsonl with tier `reviewed` and convention
-rubric-v1, the round's agreement, and whether that take was itself in the reviewer's subset. A take whose stored
+`collect` writes every annotated take's reference as a label row (labels.jsonl) with tier `reviewed` and convention
+rubric-v1, its round and batch, the round's agreement, and whether that take was itself in the reviewer's subset,
+then resolves those takes' `reference` view. A take whose stored
 reference is the speaker's own label keeps it. A pre-send edit (tier `edit`) is evidence, not a full label: the
 speaker fixed some spans and left others, so a reviewed reference replaces it, and the sent text stays in the
 take's `context`, where the packets show it.
@@ -16,6 +17,8 @@ import json
 import subprocess
 from pathlib import Path
 
+from .. import dataset as D
+from .. import labels as L
 from .. import record
 from ..score import UNCERTAIN
 from . import CONVENTION, CalibrationError, load_sample, round_dir, write_private
@@ -131,7 +134,7 @@ def collect(data_root, name):
             res[r["id"]] = r
     reviewed = {s["id"] for s in sample if s["review"]}
     stored = record.load(data_root)
-    kept, upd = [], []
+    kept, upd, at = [], [], D.now()
     for rid in sorted(refs):
         cur = (stored.get(rid) or {}).get("reference") or {}
         if cur.get("tier") in KEEP_TIERS and (cur.get("text") or "").strip():
@@ -145,14 +148,16 @@ def collect(data_root, name):
         why = {u.get("span"): u.get("why") for u in r.get("uncertain") or [] if isinstance(u, dict)}
         marks = [{"span": m.group(0), **({"why": why[m.group(0)]} if why.get(m.group(0)) else {})}
                  for m in UNCERTAIN.finditer(text)]
-        upd.append({"id": rid, "reference": {
-            "text": text, "uncertain": marks, "tier": "reviewed",
-            "convention": CONVENTION, "batch": f"{name}/{r['batch']}", "reviewed": rid in reviewed,
-            "agreement": agreement, "source": r.get("source"), "notes": notes, "resolved": rid in res}})
-    unknown = [u["id"] for u in upd if u["id"] not in stored]
+        upd.append(L.label("take", rid, text, "reviewed", convention=CONVENTION, uncertain=marks,
+                           provenance={"kind": "annotator", "round": name, "batch": f"{name}/{r['batch']}",
+                                       "source": r.get("source") or "annotator", "notes": notes},
+                           review={"reviewed": rid in reviewed, "agreement": agreement, "resolved": rid in res},
+                           at=at))
+    unknown = [u["target"] for u in upd if u["target"] not in stored]
     if unknown:
         raise CalibrationError(f"calibrate collect: take(s) not in the store: {', '.join(unknown)}")
-    merged = record.merge(data_root, upd)
+    record.append_labels(data_root, upd)
+    got = L.resolve_references(data_root, ids=[u["target"] for u in upd])
     return {"references": len(upd), "kept": kept, "missing": missing, "resolved": len(set(res) & set(refs)),
-            "marks": sum(len(u["reference"]["uncertain"]) for u in upd), "updated": merged["updated"]}
+            "marks": sum(len(u["uncertain"]) for u in upd), "updated": got["written"]}
 

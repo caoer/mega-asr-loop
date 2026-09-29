@@ -10,10 +10,12 @@ id); each text a source recorded as a label (a Spokenly History label, a folder 
 A recipe dir (prepare.py's segments.jsonl, clean.py's train/valid.jsonl, decisions.jsonl and clean-report.json)
 maps its clips to takes through the loop export its bundle names (clip name -> take id), or, for a recipe run
 without the loop, through segments.jsonl's `source` (`spokenly` clip = `sp:<clip>`; `takes` clip = `mv:<clip>` or
-`dir:<clip>`, whichever the store holds). A whole clip maps to the take's live `whole` segment, or to the take when
-it has no segments yet; a cut clip to the live segment with its chunk index and cut times within 50 ms. Every kept
-segment's training text becomes a derived label of pass `clean`, every decision a decision row; what does not map
-is listed, never guessed.
+`dir:<clip>`, whichever the store holds). A row prepare.py read from the store's segments (the loop's bundle) names
+its store `segment` and the `label` its text came from: it maps to that segment, derived from that label. Otherwise
+a whole clip maps to the take's live `whole` segment, or to the take when it has no segments yet, and a cut clip to
+the live segment with its chunk index and cut times within 50 ms. Every kept segment's training text becomes a
+derived label of pass `clean`, every decision a decision row; what does not map is listed, never guessed. The
+stored labels and the recipe dir are never changed.
 """
 import json
 import re
@@ -28,8 +30,6 @@ from .score import TIERS, best_guess
 
 REF_KEYS = ("text", "uncertain", "tier", "convention", "batch", "reviewed", "agreement", "source", "notes",
             "resolved", "correct", "label_source", "labeled_at")
-LABEL_SOURCES = ("spokenly", "folder")  # source kinds whose recorded text is a label (tier engine)
-KIND_OF_TIER = {"label": "user", "edit": "user", "reviewed": "annotator", "consensus": "consensus"}
 CUT_TOLERANCE_S = 0.05
 
 
@@ -50,35 +50,6 @@ def unmapped(rows):
         out += [(rid, f"reference.{k}") for k in ref if k not in REF_KEYS]
         if ref.get("tier") is not None and ref["tier"] not in TIERS:
             out.append((rid, f"reference.tier={ref['tier']!r}"))
-    return out
-
-
-def reference_label(row, at):
-    ref = row["reference"]
-    tier = ref.get("tier")
-    return L.label("take", row["id"], ref.get("text") or "", tier, convention=ref.get("convention"),
-                   uncertain=ref.get("uncertain") or [],
-                   provenance={"kind": KIND_OF_TIER.get(tier), "source": ref.get("source"), "notes": ref.get("notes"),
-                               "batch": ref.get("batch")},
-                   review={k: ref[k] for k in R.REVIEW_KEYS if k in ref},
-                   meta={k: ref[k] for k in R.META_KEYS if k in ref}, at=ref.get("labeled_at") or at)
-
-
-def recorded_labels(row, at):
-    """`engine` labels for the texts a source recorded as its label (Spokenly, a folder's .txt)."""
-    kind = (row.get("source") or {}).get("kind")
-    if kind not in LABEL_SOURCES:
-        return []
-    out = []
-    for o in row.get("outputs") or []:
-        if o.get("kind") != "recorded" or o.get("error") or not (o.get("text") or "").strip():
-            continue
-        conv = o.get("convention") or "/".join(x for x in (o.get("engine"), o.get("model"), "recorded") if x)
-        out.append(L.label("take", row["id"], o["text"], "engine", convention=conv,
-                           provenance={"kind": "user" if o.get("engine") == "user" else "engine",
-                                       "engine": o.get("engine"), "model": o.get("model"), "path": o.get("path"),
-                                       "config_sha": o.get("config_sha"), "source": f"{kind} recorded"},
-                           at=o.get("at") or at))
     return out
 
 
@@ -172,17 +143,17 @@ def migrate(data_root, cfg=None, import_dirs=(), at=None):
     for rid, row in v1.items():
         new = dict(row)
         if isinstance(row.get("reference"), dict):
-            lab = reference_label(row, at)
+            lab = L.reference_label(row, at)
             ref_n += _add(labels, [lab])
             new["reference"] = {**row["reference"], "label": lab["id"]}
             if lab["tier"] is None:
                 untiered.append(rid)
-        engine_n += _add(labels, recorded_labels(row, at))
+        engine_n += _add(labels, L.recorded_labels(row, at))
         new["v"] = R.V
         R.validate(new, stored=True)
         takes[rid] = new
     segments, decisions = {}, {}
-    imports = [_import_into(Path(d), takes, segments, labels, decisions, at) for d in import_dirs]
+    imports = [_logged(_import_into(Path(d), takes, segments, labels, decisions, at)) for d in import_dirs]
     for name, rows in ((R.TAKES, takes), (R.SEGMENTS, segments), (R.LABELS, labels), (R.DECISIONS, decisions)):
         for r in rows.values():
             R.VALIDATORS[name](r, stored=True)
@@ -217,10 +188,15 @@ def import_recipe(data_root, recipe_dir, at=None):
     R.append_labels(data_root, [r for i, r in labels.items() if i not in before[0]])
     R.append_decisions(data_root, [r for i, r in decisions.items() if i not in before[1]])
     ds = D.load(data_root) or D.skeleton()
-    ds.setdefault("migrations", []).append({"at": at, "import": s})
+    ds.setdefault("migrations", []).append({"at": at, "import": _logged(s)})
     ds["counts"] = _counts(takes, segments, R.load_labels(data_root), R.load_decisions(data_root))
     D.write(data_root, ds)
     return s
+
+
+def _logged(s):
+    """An import's summary as dataset.json logs it: without its id lists."""
+    return {k: v for k, v in s.items() if k not in ("label_ids", "decision_ids")}
 
 
 def _jsonl(p):
@@ -294,7 +270,7 @@ def _import_into(d, takes, segments, labels, decisions, at):
         if not s.get("superseded"):
             live.setdefault(s["take"], []).append(s)
     take_labels = L.by_target(labels, unit="take")
-    lost, n_labels, n_dec, relabelled = [], 0, 0, 0
+    lost, n_labels, n_dec, relabelled, lids, dids = [], 0, 0, 0, [], []
     for clip, rows in by_clip.items():
         src = rows[0].get("source")
         if names is not None:
@@ -310,10 +286,16 @@ def _import_into(d, takes, segments, labels, decisions, at):
                    and _norm(r["text"]) == _norm(clip_text)]
         parent = max(parents, key=lambda r: (L.rank(r.get("tier")), r.get("at") or "", r["id"])) if parents else None
         cut = any(s.get("cut") for s in rows)
-        times = _cuts(rows) if cut else {}
+        times = _cuts(rows) if cut and not all(s.get("segment") for s in rows) else {}
         for s in rows:
             mine = live.get(tid, [])
-            if not cut:
+            named = [x for x in mine if x["id"] == s.get("segment")]
+            if s.get("segment"):  # prepare read the store's segments: the row names its own
+                if not named:
+                    lost.append((s["id"], f"its segment {s['segment']} is not a live segment of {tid}"))
+                    continue
+                unit, target = "segment", named[0]["id"]
+            elif not cut:
                 whole = [x for x in mine if x["category"] == "whole"]
                 unit, target = ("segment", whole[0]["id"]) if len(whole) == 1 else ("take", tid)
             else:
@@ -329,18 +311,25 @@ def _import_into(d, takes, segments, labels, decisions, at):
             dr = dec.get(s["id"])
             if dr is not None:
                 why = dr["decision"]
-                n_dec += _add(decisions, [{"id": f"{target}:clean:{L.digest(params)}:{L.digest(why)}", "unit": unit,
-                                  "target": target, "kind": "keep" if why.split(":")[0] in ("train", "valid")
-                                  else "drop", "pass": "clean", "params": params, "why": why, "at": at}])
+                row = {"id": f"{target}:clean:{L.digest(params)}:{L.digest(why)}", "unit": unit,
+                       "target": target, "kind": "keep" if why.split(":")[0] in ("train", "valid") else "drop",
+                       "pass": "clean", "params": params, "why": why, "at": at}
+                n_dec += _add(decisions, [row])
+                dids.append(row["id"])
             if s["id"] not in final:
                 continue
             is_relabel = bool(dr and ("relabel" in dr or ":relabel" in dr["decision"]))
             relabelled += is_relabel
-            tier = "engine" if is_relabel or parent is None or parent.get("tier") is None else parent["tier"]
-            conv = "recipe-relabel" if is_relabel else (parent or {}).get("convention") or "recipe"
-            p = {**params, **({"slice": "hyp-align"} if cut else {})}
-            n_labels += _add(labels, [L.label(unit, target, final[s["id"]], tier, convention=conv,
-                                  provenance={"kind": "derived", "source": f"{d}:{s['id']}"}, pass_="clean",
-                                  params=p, parent=parent, at=at)])
-    return {"dir": str(d), "segments": len(segs), "labels_added": n_labels, "decisions_added": n_dec, "relabelled": relabelled,
-            "mapping": "export" if names is not None else "source", "unmapped": [f"{i}: {w}" for i, w in lost]}
+            par = labels.get(s.get("label")) or parent  # the label prepare took the text from, when it names one
+            tier = "engine" if is_relabel or par is None or par.get("tier") is None else par["tier"]
+            conv = "recipe-relabel" if is_relabel else (par or {}).get("convention") or "recipe"
+            how = s.get("slice") or ("hyp-align" if cut else None)
+            p = {**params, **({"slice": how} if how else {})}
+            row = L.label(unit, target, final[s["id"]], tier, convention=conv,
+                          provenance={"kind": "derived", "source": f"{d}:{s['id']}"}, pass_="clean",
+                          params=p, parent=par, at=at)
+            n_labels += _add(labels, [row])
+            lids.append(row["id"])
+    return {"dir": str(d), "segments": len(segs), "labels_added": n_labels, "decisions_added": n_dec,
+            "relabelled": relabelled, "mapping": "export" if names is not None else "source",
+            "unmapped": [f"{i}: {w}" for i, w in lost], "label_ids": lids, "decision_ids": dids}

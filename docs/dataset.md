@@ -78,6 +78,12 @@ edit (evidence, not a transcript); `consensus` agreeing engines; `engine` a reco
 label (a source's recorded text, a relabel). Gates and `score` read `reviewed` and above; an export names the tier
 it trains on, `engine` included; `engine` never reaches a gate, `score` or the reference view.
 
+**Writers.** Sources write their label rows at `inventory`: your label and pre-send edit (`user`), and every text a
+source recorded as its label (a Spokenly History label, a folder `.txt` read without `--labels-are-truth`,
+Superwhisper's raw output: `engine`); `calibrate collect` writes `reviewed` rows (`annotator`, with the round and
+batch); `export --label <engine>` stores the output it names as an `engine` row; `labels ingest-recipe` writes a
+recipe's texts as derived rows. Each writer resolves the reference view of the takes it touched.
+
 **Ids and passes.** A root label (a source, an annotator, you) has pass `root` and its last part hashes its
 content: the same text written twice is one row, a changed text a new row. A pass (`relabel`, `corrections`,
 `repair`, `clean`, …) writes a new row with `pass`, `params` and `derived_from`; `params` holds the pass's flags and
@@ -115,6 +121,13 @@ Every store is written under a lock (`<store>.lock`) to a temporary file that re
 
 - `mega-asr-loop labels resolve [--pass P]…` writes every take's `reference` from labels.jsonl. A take with no
   label at `consensus` or above keeps what it has.
+- `mega-asr-loop labels ingest-recipe DIR…` imports a recipe data dir into a schema-2 store, as `--import-recipe`
+  below; `tune lora-funasr-nano bundle` runs it after `clean`.
+- `mega-asr-loop export [--tier T] [--pass P]…` reads each take's label by the resolve walk from tier `T` through
+  the passes named, applies those passes' decisions, and lists in `export.json` every label and decision id it used.
+  A folder export carries each take's live segments; a take with a segment label (a derived row of a named pass
+  that derives from the take's label, or a segment's own root label) or a dropped segment goes by segments, and
+  its segments without one are left out and counted per category.
 - `mega-asr-loop migrate [--import-recipe DIR]…` — below.
 
 ## Migration
@@ -137,7 +150,9 @@ copy); they are not migrated.
 **`--import-recipe DIR`** imports a recipe data dir (prepare.py's `segments.jsonl`, clean.py's `train.jsonl`,
 `valid.jsonl`, `decisions.jsonl`, `clean-report.json`). Clips map to takes through the loop export the recipe's
 `bundle.json` names (clip name → take id); a recipe run without the loop maps by `segments.jsonl`'s `source`
-(`spokenly` clip → `sp:<clip>`; `takes` clip → `mv:<clip>` or `dir:<clip>`, whichever the store holds). A whole clip
+(`spokenly` clip → `sp:<clip>`; `takes` clip → `mv:<clip>` or `dir:<clip>`, whichever the store holds). A row
+prepare.py read from the store's segments names its `segment` and the `label` its text came from, and maps to
+exactly those; a segment that is no longer live (a re-cut, changed audio) is listed. Otherwise a whole clip
 maps to its take's live `whole` segment, or to the take while it has no segments; a cut clip to the live segment
 with its chunk index and cut times (asrbench's `cuts.tsv`) within 50 ms. Every kept segment's training text becomes
 a label of pass `clean` derived from the take label it was cut from — `engine` when relabelled or when no stored

@@ -88,7 +88,8 @@ def cmd_inventory(a):
     for s in sources.ingest(cfg, labels_are_truth=a.labels_are_truth, workers=a.workers):
         print(f"{s['source']}: {s['rows']} take(s), {s['added']} new, {s['updated']} updated"
               + (f", {s['skipped']} skipped" if s["skipped"] else "")
-              + (f", {s['labels']} new engine label(s)" if s.get("labels") else ""))
+              + (f", {s['labels']} new label(s)" if s.get("labels") else "")
+              + (f", {s['references']} reference(s) resolved" if s.get("references") else ""))
         for n in s["notes"]:
             print(f"  {n}")
     measure = not a.no_quality
@@ -406,12 +407,14 @@ def cmd_export(a):
     from . import export
     try:
         s = export.export(_load(a), fmt=a.format, label=a.label, tier=a.tier, valid=a.valid, out=a.out,
-                          speakers=a.speakers)
+                          speakers=a.speakers, passes=a.passes or ())
     except export.ExportError as e:
         sys.exit(f"export: {e}")
     print(f"export: {s['train']} train, {s['valid_takes']} valid ({s['hours']:.2f} h) -> {s['out']}")
     for k, v in sorted(s["skipped"].items(), key=lambda kv: -kv[1]):
         print(f"  skipped {v}: {k}")
+    for k, v in sorted(s["segments_left_out"].items()):
+        print(f"  segments left out {v}: {k}")
     return 0
 
 
@@ -487,6 +490,22 @@ def cmd_segment(a):
 def cmd_labels(a):
     from . import labels as L
     cfg = _load(a)
+    if a.action == "ingest-recipe":
+        from . import migrate as M
+        if not a.dirs:
+            sys.exit("labels ingest-recipe: name the recipe data dir(s) (prepare.py's --out)")
+        for d in a.dirs:
+            try:
+                i = M.import_recipe(cfg["profile"]["data"], d)
+            except M.MigrateError as e:
+                sys.exit(f"labels ingest-recipe: {e}")
+            print(f"labels ingest-recipe {i['dir']}: {i['segments']} segment(s) by {i['mapping']}; "
+                  f"{i['labels_added']} label(s) and {i['decisions_added']} decision(s) added, "
+                  f"{i['relabelled']} relabelled")
+            if i["unmapped"]:
+                print(f"  not imported, {len(i['unmapped'])}: " + "; ".join(i["unmapped"][:20])
+                      + (" …" if len(i["unmapped"]) > 20 else ""))
+        return 0
     s = L.resolve_references(cfg["profile"]["data"], passes=a.passes or ())
     print(f"labels resolve: {s['resolved']} of {s['takes']} take(s) resolved at tier consensus or above"
           + (f" through {', '.join(a.passes)}" if a.passes else "") + f"; {s['written']} reference(s) written")
@@ -643,7 +662,10 @@ def build_parser():
     p = sub.add_parser("export", help="write dev takes for a tune step: a manifest or a takes folder")
     p.add_argument("--format", choices=["manifest", "folder"], default="manifest")
     p.add_argument("--label", default="reference", help="reference (default), or an engine whose output is the label")
-    p.add_argument("--tier", default="reviewed", help="with --label reference: the lowest tier (default reviewed)")
+    p.add_argument("--tier", default="reviewed", help="with --label reference: the lowest tier, engine included "
+                                                      "(default reviewed)")
+    p.add_argument("--pass", dest="passes", action="append", metavar="PASS",
+                   help="follow derived labels and apply the decisions of this pass (repeatable; default none)")
     p.add_argument("--valid", type=float, default=0.1, help="share of dev days drawn into valid (default 0.1)")
     p.add_argument("--speakers", choices=["single", "any"], default="single",
                    help="single (default): leave out takes the speakers step found multi or unsure")
@@ -670,8 +692,11 @@ def build_parser():
     p.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1), help="parallel cuts (default 8)")
     p.set_defaults(fn=cmd_segment)
 
-    p = sub.add_parser("labels", help="resolve: write every take's reference view from labels.jsonl")
-    p.add_argument("action", choices=["resolve"])
+    p = sub.add_parser("labels", help="resolve: write every take's reference view from labels.jsonl; "
+                                      "ingest-recipe: a recipe data dir's texts and decisions as derived rows")
+    p.add_argument("action", choices=["resolve", "ingest-recipe"])
+    p.add_argument("dirs", nargs="*", metavar="DIR", help="ingest-recipe: recipe data dirs (segments.jsonl, "
+                                                        "train/valid.jsonl, decisions.jsonl, clean-report.json)")
     p.add_argument("--pass", dest="passes", action="append", metavar="PASS",
                    help="follow derived labels of this pass (repeatable; default none: the plain label)")
     p.set_defaults(fn=cmd_labels)

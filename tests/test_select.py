@@ -7,6 +7,7 @@ import pytest
 from mega_asr_loop import cli
 from mega_asr_loop import config as C
 from mega_asr_loop import export as X
+from mega_asr_loop import labels as L
 from mega_asr_loop import record as R
 from mega_asr_loop import select as S
 from mega_asr_loop import speakers
@@ -82,6 +83,9 @@ def store_cfg(tmp_path, rows, **split):
     data = tmp_path / "root"
     data.mkdir(exist_ok=True)
     R.merge(data, rows)
+    labs = [L.reference_label(r, "2026-03-01T00:00:00+00:00") for r in rows if r.get("reference")]
+    if labs:  # a reference is the view of its label row, as sources and `calibrate collect` write them
+        R.append_labels(data, labs)
     extra = "".join(f"{k} = {json.dumps(v)}\n" for k, v in split.items())
     p = tmp_path / "config.toml"
     p.write_text(f"[profile]\ndata = '{data}'\n[split]\n{extra}")
@@ -209,7 +213,7 @@ def test_heldout_never_appears_in_an_export(tmp_path, exp):
 def test_manifest_and_folder_carry_convention(tmp_path, exp):
     X.export(exp, "manifest", valid=0.0, out=tmp_path / "m")
     g = json.loads((tmp_path / "m" / "train.jsonl").read_text().splitlines()[0])
-    assert set(g) == {"id", "wav", "ref", "lang", "dur_s", "source", "convention"}
+    assert set(g) == {"id", "wav", "ref", "lang", "dur_s", "source", "convention", "label"}
     assert g["convention"] == "annotator/v1" and "[?" not in g["ref"] and "Nimbus" in g["ref"]
     X.export(exp, "folder", label="spokenly", valid=0.0, out=tmp_path / "f")
     labels = [json.loads(x) for x in (tmp_path / "f" / "labels.jsonl").read_text().splitlines()]

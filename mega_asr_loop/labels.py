@@ -9,6 +9,11 @@ new row.
 `resolve` picks, per unit, the strongest root label at or above a tier floor, then walks its `derived_from` chain
 through the passes a run names (none by default: the plain label) to the newest leaf, never onto a label below the
 floor. The take's `reference` is that walk at floor `consensus`: an `engine` label never becomes a reference.
+
+Every writer of a root label goes through here: a source's label or pre-send edit and its recorded text
+(`source_labels`), `calibrate collect`'s reviewed references, an output an export names as its training label
+(`output_label`), and `migrate`. An export walks the same way from the tier it names (`for_export`), a take's
+derived segment labels included.
 """
 import hashlib
 import json
@@ -19,6 +24,8 @@ from . import record as R
 
 TIERS = R.LABEL_TIERS  # weakest first
 REFERENCE_FLOOR = "consensus"
+RECORDED_LABELS = ("spokenly", "folder")  # source kinds whose recorded text is a label (tier engine)
+KIND_OF_TIER = {"label": "user", "edit": "user", "reviewed": "annotator", "consensus": "consensus"}
 
 
 def digest(obj, n=12):
@@ -73,12 +80,17 @@ def resolve(rows, floor=REFERENCE_FLOOR, passes=()):
     if not roots:
         return None
     root = max(roots, key=lambda r: (rank(r["tier"]), r.get("at") or "", r["id"]))
+    return _leaf([root], rows, ok, passes)
+
+
+def _leaf(start, rows, ok, passes):
+    """The newest leaf of the derived rows reachable from `start` through `passes`, never onto a row not `ok`."""
     kids = defaultdict(list)
     for r in rows:
         for p in r.get("derived_from") or []:
             kids[p].append(r)
     passes = set(passes)
-    leaves, todo, seen = [], [root], set()
+    leaves, todo, seen = [], list(start), set()
     while todo:
         node = todo.pop()
         if node["id"] in seen:
@@ -118,13 +130,16 @@ def reference_view(lab):
     return ref
 
 
-def resolve_references(data_root, passes=()):
-    """`labels resolve`: write every take's `reference` view from labels.jsonl at floor consensus through `passes`.
-    A take with no label at that floor keeps what it has. Returns {takes, resolved, written, kept}."""
+def resolve_references(data_root, passes=(), ids=None):
+    """`labels resolve`: write every take's `reference` view (or those of `ids`) from labels.jsonl at floor consensus
+    through `passes`. A take with no label at that floor keeps what it has. Returns {takes, resolved, written, kept}."""
     takes = R.load(data_root)
     groups = by_target(R.load_labels(data_root), unit="take")
+    want = set(ids) if ids is not None else None
     upd, kept, resolved = [], [], 0
     for tid, rows in groups.items():
+        if want is not None and tid not in want:
+            continue
         lab = resolve(rows, REFERENCE_FLOOR, passes) if tid in takes else None
         if lab is None:
             continue
@@ -137,3 +152,87 @@ def resolve_references(data_root, passes=()):
             upd.append({"id": tid, "reference": ref})
     merged = R.merge(data_root, upd) if upd else {"updated": 0}
     return {"takes": len(takes), "resolved": resolved, "written": merged["updated"], "kept": kept}
+
+
+def reference_label(row, at):
+    """The label row of a take's `reference` table as a source or a schema-1 store wrote it: a user's label or
+    pre-send edit, or an annotator's reference. Its provenance names the source kind when the table names none."""
+    ref, kind = row["reference"], (row.get("source") or {}).get("kind")
+    tier = ref.get("tier")
+    return label("take", row["id"], ref.get("text") or "", tier, convention=ref.get("convention"),
+                 uncertain=ref.get("uncertain") or [],
+                 provenance={"kind": KIND_OF_TIER.get(tier),
+                             "source": ref.get("source") or " ".join(x for x in (kind, tier) if x) or None,
+                             "notes": ref.get("notes"), "batch": ref.get("batch")},
+                 review={k: ref[k] for k in R.REVIEW_KEYS if k in ref},
+                 meta={k: ref[k] for k in R.META_KEYS if k in ref}, at=ref.get("labeled_at") or at)
+
+
+def recorded_labels(row, at):
+    """`engine` labels for the texts a source recorded as its label (Spokenly, a folder's .txt). A text that is
+    already the take's `label`-tier reference (a folder read with --labels-are-truth) is that label, not a second."""
+    kind = (row.get("source") or {}).get("kind")
+    if kind not in RECORDED_LABELS:
+        return []
+    ref = row.get("reference") or {}
+    own = ref.get("text") if ref.get("tier") == "label" else None
+    out = []
+    for o in row.get("outputs") or []:
+        if o.get("kind") != "recorded" or o.get("error") or not (o.get("text") or "").strip() or o["text"] == own:
+            continue
+        conv = o.get("convention") or "/".join(x for x in (o.get("engine"), o.get("model"), "recorded") if x)
+        out.append(label("take", row["id"], o["text"], "engine", convention=conv,
+                         provenance={"kind": "user" if o.get("engine") == "user" else "engine",
+                                     "engine": o.get("engine"), "model": o.get("model"), "path": o.get("path"),
+                                     "config_sha": o.get("config_sha"), "source": f"{kind} recorded"},
+                         at=o.get("at") or at))
+    return out
+
+
+def source_labels(row, at):
+    """Every label a source's take row carries: its reference table (a user's label or edit) and its recorded
+    texts."""
+    out = [reference_label(row, at)] if isinstance(row.get("reference"), dict) else []
+    return out + recorded_labels(row, at)
+
+
+def output_convention(o):
+    return o.get("convention") or "/".join(x for x in (o["engine"], o.get("model"), o.get("kind"),
+                                                       o.get("config_sha")) if x)
+
+
+def output_label(row, engine, at=None):
+    """The `engine` label a run names by an engine's name: that engine's newest output on the take, or None."""
+    outs = [o for o in row.get("outputs") or [] if o.get("engine") == engine and not o.get("error")
+            and not o.get("postprocessed") and (o.get("text") or "").strip()]
+    if not outs:
+        return None
+    o = outs[-1]
+    return label("take", row["id"], o["text"].strip(), "engine", convention=output_convention(o),
+                 provenance={"kind": "engine", "engine": o["engine"], "model": o.get("model"), "path": o.get("path"),
+                             "config_sha": o.get("config_sha"), "source": f"output {o.get('kind') or 'decoded'}"},
+                 at=o.get("at") or at)
+
+
+def chain(labels, lab):
+    """The ids of `lab` and every label it derives from."""
+    out, todo = set(), [lab["id"]]
+    while todo:
+        i = todo.pop()
+        if i in out:
+            continue
+        out.add(i)
+        todo += (labels.get(i) or {}).get("derived_from") or []
+    return out
+
+
+def segment_label(rows, take_chain, floor, passes):
+    """A segment's own label for an export: the newest derived row of a listed pass that derives from the take's
+    resolved label (a slice or a relabel of it), else the segment's own root label at the floor; or None."""
+    lo = rank(floor)
+    ok = lambda r: rank(r.get("tier")) >= lo
+    rows = [r for r in rows if r.get("pass") is None or r["pass"] in set(passes)]  # rows of other passes never apply
+    kids = [r for r in rows if r.get("pass") and ok(r) and set(r.get("derived_from") or ()) & take_chain]
+    if kids:
+        return _leaf(kids, rows, ok, passes)
+    return resolve(rows, floor, passes)

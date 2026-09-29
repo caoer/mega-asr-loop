@@ -118,6 +118,23 @@ def test_bundle_receive_pick_on_the_fixture_folder(tmp_path, env, capsys):
     en = next(r for p in rows.values() for r in p if "Nimbus" in r["messages"][2]["content"])
     assert "热词列表：[" in en["messages"][1]["content"] and "Nimbus" in en["messages"][1]["content"]
     assert (b / "recipe" / "finetune.sh").is_file() and info["recipe"]["clean.py"]
+    # prepare trained on the store's own segments (cut by `segment` for takes the export found uncut), never its own
+    data = env["profile"]["data"]
+    segs, stored = R.load_segments(data), R.load_labels(data)
+    prep = [json.loads(x) for x in (b / "data" / "segments.jsonl").read_text().splitlines()]
+    assert len(prep) == 2 and all(x["segment"] in segs and (x["category"], x["slice"]) == ("whole", "whole")
+                                  for x in prep)
+    assert info["categories"] == {"whole": {"segments": 2, "kept": 2}}
+    # labels ingest-recipe ran: clean's texts are derived rows on those segments, from the export's labels
+    exp_info = json.loads((exp / "export.json").read_text())
+    assert info["store"]["labels"] == exp_info["labels"] and all(i in stored for i in exp_info["labels"])
+    derived = [stored[i] for i in info["store"]["derived_labels"]]
+    assert sorted(x["target"] for x in derived) == sorted(x["segment"] for x in prep)
+    assert all(x["pass"] == "clean" and x["derived_from"][0] in exp_info["labels"] and x["tier"] == "label"
+               for x in derived)
+    decs = R.load_decisions(data)
+    assert sorted(decs[i]["target"] for i in info["store"]["derived_decisions"]) == sorted(x["segment"] for x in prep)
+    assert info["store"]["unmapped"] == []
     # the runbook prints without a GPU: send, train, export per checkpoint, receive, delete, pick
     for s in (str(b), "finetune.sh", "export.py\" --ckpt", "replay.py\" mix", "receive --run r1 --name lr1 --gpu",
               "rm -rf", "--host-deleted", "pick --run r1 --name lr1"):

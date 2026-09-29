@@ -99,7 +99,8 @@ same way, both references inherit the error. The marks are the honest bound on t
 
 ## Collect
 
-`collect` writes each annotated take's reference into `takes.jsonl` with these fields:
+`collect` writes each annotated take's reference as a label row in `labels.jsonl` (docs/dataset.md), provenance
+`annotator` with the round and batch, and resolves those takes' `reference` view in `takes.jsonl`, with these fields:
 
 - tier `reviewed`;
 - convention `rubric-v1`;

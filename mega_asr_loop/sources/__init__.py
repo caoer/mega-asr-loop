@@ -4,12 +4,19 @@
 idempotent and incremental: a rerun adds new recordings and updates facts, and reuses a stored row's audio facts
 (sha256 included) while the file's size and mtime are unchanged. A missing source path skips that source, named;
 the others proceed.
+
+What a source says about the words is a label row, never a take field: the `reference` table an adapter returns
+(a user's label or pre-send edit) and every text it recorded as a label (Spokenly, a folder's .txt, Superwhisper's
+raw output: tier `engine`) go to labels.jsonl, and the take's `reference` is the view `labels resolve` writes from
+them.
 """
 import hashlib
 import os
 import struct
 
 from .. import config as C
+from .. import dataset as D
+from .. import labels as L
 from .. import record as R
 
 
@@ -103,8 +110,14 @@ def ingest(cfg, labels_are_truth=False, workers=None):
             seen[r["id"]] = name
             keep.append(r)
         summary["rows"] = len(keep)
-        summary.update(R.merge(data, keep) if keep else {"added": 0, "updated": 0, "total": len(known)})
-        if keep and hasattr(adapter, "labels"):  # a source whose recorded text is an `engine` label writes it
-            summary["labels"] = R.append_labels(data, adapter.labels(keep))["added"]
+        at = D.now()
+        labs = [lab for r in keep for lab in L.source_labels(r, at)]
+        if hasattr(adapter, "labels"):  # an adapter whose recorded text needs more than the generic rule
+            labs += adapter.labels(keep)
+        rows = [{k: v for k, v in r.items() if k != "reference"} for r in keep]
+        summary.update(R.merge(data, rows) if rows else {"added": 0, "updated": 0, "total": len(known)})
+        if labs:
+            summary["labels"] = R.append_labels(data, labs)["added"]
+            summary["references"] = L.resolve_references(data, ids=[lab["target"] for lab in labs])["written"]
         out.append(summary)
     return out

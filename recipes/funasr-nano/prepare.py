@@ -2,6 +2,7 @@
 """Recordings with labels -> training segments, labels realigned.
 
   python3 recipes/funasr-nano/prepare.py --takes DIR --out DATA --root FUNASR_ROOT [--asrbench BIN|MEGA_ASR]
+                                         [--segments FILE]
   python3 recipes/funasr-nano/prepare.py --spokenly MANIFEST.jsonl --out DATA --root FUNASR_ROOT
 
 Sources (either or both, repeatable):
@@ -26,6 +27,14 @@ chunk boundaries carried over to the label. Output rows in DATA/segments.jsonl:
 `errors` is the token edit distance between the label slice and the model's
 text of the segment; clean.py uses it to drop misaligned or truncated labels.
 A rerun skips clips already in segments.jsonl.
+
+--segments FILE (the loop's bundle writes it) gives a clip's segments as the
+loop's store holds them, already cut by megavoice's chunker: JSONL {clip,
+segments: [{id, n, category, wav, text?, label?}]}. Such a clip is not cut
+here: its segment WAVs are copied and decoded (a `whole` segment as one
+window), a segment's `text` is its label when every segment has one, and each
+row also carries `segment` (the store's id), `category`, `label` (the label
+row the text came from) and `slice` (how: whole, segment, hyp-align).
 
 Needs ffmpeg and a FunASR root at --root: megavoice's bin/llama-funasr-cli and
 models/ (default $MEGAVOICE_MEGA_ASR). A clip longer than --whole also needs
@@ -175,6 +184,14 @@ def wav_seconds(p):
         return w.getnframes() / w.getframerate()
 
 
+def store_segments(path):
+    """{clip: [segment]} from --segments."""
+    if not path:
+        return {}
+    rows = [json.loads(l) for l in open(Path(path).expanduser()) if l.strip()]
+    return {r["clip"]: r for r in rows}
+
+
 def clips(args):
     for d in args.takes or []:
         for wav in sorted(Path(d).expanduser().glob("*.wav")):
@@ -204,6 +221,8 @@ def main():
                     "(megavoice take.whole_max)")
     ap.add_argument("--max", type=float, default=30, help="longest chunk of a longer clip, s (megavoice's chunker)")
     ap.add_argument("--pause", type=int, default=1900, help="quiet run that ends a chunk, ms (megavoice: 1900)")
+    ap.add_argument("--segments", help="the loop's store segments per clip, JSONL {clip, segments}: those clips "
+                    "are not cut here")
     ap.add_argument("--limit", type=int, default=0, help="stop after N clips")
     ap.add_argument("--cpu", action="store_true", help="run the model on the CPU only")
     args = ap.parse_args()
@@ -214,6 +233,7 @@ def main():
     out = Path(args.out).expanduser()
     (out / "seg").mkdir(parents=True, exist_ok=True)
     bench = None
+    store = store_segments(args.segments)
     seg_file = out / "segments.jsonl"
     done = set()
     if seg_file.exists():
@@ -228,32 +248,51 @@ def main():
     t0, audio_s = time.time(), 0.0
     with open(seg_file, "a") as f:
         for n, c in enumerate(todo, 1):
+            st = (store.get(c["clip"]) or {}).get("segments")
             whole = out / "seg" / f"{c['clip']}.wav"
-            to_pcm(c["audio"], whole)
-            dur = wav_seconds(whole)
-            audio_s += dur
-            is_whole = dur <= args.whole
-            if is_whole:
-                parts = [(whole, dur)]
-            else:
+            if st:  # the store's own cut: copied, never cut again
+                is_whole = len(st) == 1 and st[0]["category"] == "whole"
                 d = out / "seg" / c["clip"]
-                bench = bench or asrbench(args.asrbench, out)
-                subprocess.run([str(bench), "split", "-pause", str(args.pause), "-max", str(args.max), "-min", "3",
-                                "-margin", "8", str(d), str(whole)], check=True, capture_output=True)
-                whole.unlink()
-                parts = [(p, wav_seconds(p)) for p in sorted(d.glob("chunk-*.wav"))]
-            hyps = [asr(str(p), whole=is_whole) for p, _ in parts]
-            if len(parts) == 1:
-                slices = [(c["text"], [t for t, _, _ in units(c["text"])])]
+                parts = []
+                for sg in st:
+                    dst = whole if is_whole else d / f"chunk-{sg['n']:03d}.wav"
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(sg["wav"], dst)
+                    parts.append((dst, wav_seconds(dst)))
+                audio_s += sum(x for _, x in parts)
             else:
-                slices = cut_label(c["text"], hyps)
+                to_pcm(c["audio"], whole)
+                dur = wav_seconds(whole)
+                audio_s += dur
+                is_whole = dur <= args.whole
+                if is_whole:
+                    parts = [(whole, dur)]
+                else:
+                    d = out / "seg" / c["clip"]
+                    bench = bench or asrbench(args.asrbench, out)
+                    subprocess.run([str(bench), "split", "-pause", str(args.pause), "-max", str(args.max), "-min", "3",
+                                    "-margin", "8", str(d), str(whole)], check=True, capture_output=True)
+                    whole.unlink()
+                    parts = [(p, wav_seconds(p)) for p in sorted(d.glob("chunk-*.wav"))]
+            hyps = [asr(str(p), whole=is_whole) for p, _ in parts]
+            if st and all(sg.get("text") for sg in st):
+                slices, how = [(sg["text"], [t for t, _, _ in units(sg["text"])]) for sg in st], "segment"
+            elif len(parts) == 1:
+                slices, how = [(c["text"], [t for t, _, _ in units(c["text"])])], "whole"
+            else:
+                slices, how = cut_label(c["text"], hyps), "hyp-align"
             rows = []
             for i, ((p, d_s), h, (s, rt)) in enumerate(zip(parts, hyps, slices)):
                 ht = [t for t, _, _ in units(h)]
-                rows.append({"id": c["clip"] if len(parts) == 1 else f"{c['clip']}-{i + 1:03d}", "clip": c["clip"],
-                             "source": c["source"], "date": c["date"], "wav": str(p), "dur_s": round(d_s, 2),
-                             "text": s, "hyp": h, "ref_tokens": len(rt), "errors": edit_distance(rt, ht),
-                             "cut": len(parts) > 1})
+                n = st[i]["n"] if st else i + 1
+                row = {"id": c["clip"] if len(parts) == 1 else f"{c['clip']}-{n:03d}", "clip": c["clip"],
+                       "source": c["source"], "date": c["date"], "wav": str(p), "dur_s": round(d_s, 2),
+                       "text": s, "hyp": h, "ref_tokens": len(rt), "errors": edit_distance(rt, ht),
+                       "cut": len(parts) > 1}
+                if st:
+                    row.update(segment=st[i]["id"], category=st[i]["category"], slice=how,
+                               label=st[i].get("label") or store[c["clip"]].get("label"))
+                rows.append(row)
             f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
             f.flush()
             if n % 20 == 0 or n == len(todo):
