@@ -76,8 +76,8 @@ def audio_facts(path, known=None):
 
 
 def _adapter(kind):
-    from . import folder, megavoice, spokenly
-    return {"folder": folder, "megavoice": megavoice, "spokenly": spokenly}[kind]
+    from . import folder, megavoice, spokenly, superwhisper
+    return {"folder": folder, "megavoice": megavoice, "spokenly": spokenly, "superwhisper": superwhisper}[kind]
 
 
 def ingest(cfg, labels_are_truth=False, workers=None):
@@ -90,7 +90,8 @@ def ingest(cfg, labels_are_truth=False, workers=None):
     for i, src in enumerate(cfg["source"]):
         name = f"source[{i}] ({src['kind']})"
         summary = {"source": name, "kind": src["kind"], "rows": 0, "skipped": 0, "notes": []}
-        rows, notes = _adapter(src["kind"]).rows(src, cfg, known, labels_are_truth=labels_are_truth,
+        adapter = _adapter(src["kind"])
+        rows, notes = adapter.rows(src, cfg, known, labels_are_truth=labels_are_truth,
                                                  workers=workers)
         summary["notes"] += notes
         keep = []
@@ -103,5 +104,7 @@ def ingest(cfg, labels_are_truth=False, workers=None):
             keep.append(r)
         summary["rows"] = len(keep)
         summary.update(R.merge(data, keep) if keep else {"added": 0, "updated": 0, "total": len(known)})
+        if keep and hasattr(adapter, "labels"):  # a source whose recorded text is an `engine` label writes it
+            summary["labels"] = R.append_labels(data, adapter.labels(keep))["added"]
         out.append(summary)
     return out

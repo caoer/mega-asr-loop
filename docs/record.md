@@ -20,14 +20,15 @@ engine without `cloud = true` is refused with the file, key and line.
 ## `takes.jsonl`
 
 One JSON object per line. An `id` is `<kind>:<id>`, the prefix registered by the source kind: `mv:<ts>` (a
-megavoice take), `sp:<uuid>` (a Spokenly clip) or `dir:<name>` (a file in a folder source). A row holds only these
+megavoice take), `sp:<uuid>` (a Spokenly clip), `dir:<name>` (a file in a folder source) or `sw:<folder>` (a
+Superwhisper recording, § Superwhisper). A row holds only these
 fields, each written by the step named, and `v: 2`:
 
 | field | content | written by |
 |---|---|---|
-| `id` | `mv:<ts>`, `sp:<uuid>`, `dir:<name>` | source |
+| `id` | `mv:<ts>`, `sp:<uuid>`, `dir:<name>`, `sw:<folder>` | source |
 | `source` | `kind`; `wav`, the 16 kHz mono PCM16 file the loop measures and decodes (a folder's non-WAV or non-16 kHz file is converted into `<data>/audio/dir/`); `day` (`YYYY-MM-DD`, or null when unknown); `recorded_at`, the take's start in ISO 8601 with offset (Spokenly: `created - dur_s`, since `created` is the clip's end); `files`, the original paths; plus what the source knows (Spokenly `usable`/`reason`, a megavoice `label_note`) | source |
-| `audio` | `dur_s` from the WAV header, `sr`, `channels`, `bits`, `size`, `mtime_ns`, `sha256`; or `error` (the row stays) | source |
+| `audio` | `dur_s` from the WAV header, `sr`, `channels`, `bits`, `size`, `mtime_ns`, `sha256`; or `error` (the row stays); Superwhisper adds `resident` | source |
 | `device` | megavoice's `.input.json` as written (`source` local/ssh/remote, `name`, `uid`, `transport`, `host`, `pcm`, `channel`) with `known: true`; for an older take, the serve log's `from <device>` as `{name, record: "serve log", known: true}`; or `{"known": false}`; on an unknown device, the profile's `hint` with `hint_source: "user recollection"` and its `basis`; always `class` (`close-talk`, `far-field`, `unknown`). § Device | source; inventory adds hint and class |
 | `quality` | peak, RMS, `clip_n`, `clip_runs`, `speech_s`, `speech_dbfs`, `noise_dbfs`, `noise_method`, `snr_db`, `bw_edge_hz`, `hf_db`, `srmr`, `method` version | quality |
 | `lang` | `zh`/`en`/`mixed`/`none`, `latin_ratio`, rule version | quality |
@@ -43,7 +44,8 @@ fields, each written by the step named, and `v: 2`:
 
 A device is **known** only when the source recorded it: megavoice writes `<ts>.input.json` per take, and before
 that wrote the device into its serve log (`session: recording <ts> from <device>`), which the loop reads when a
-take has no `.input.json`. Spokenly and a plain folder record nothing, so their takes are unknown, and nothing is
+take has no `.input.json`. Superwhisper records `recordingDevice` in its `meta.json`, read as `{name, uid, raw,
+record: "superwhisper meta", known: true}` when it names one. Spokenly and a plain folder record nothing, so their takes are unknown, and nothing is
 inferred from the sound alone.
 
 What you remember recording on can go in the profile as a **hint**, per `[[source]]`: a table
@@ -89,6 +91,30 @@ keyed by its name as the inventory's Device table shows it (`name`, else `pcm`, 
 `inventory` derives every take's hint and class after it measures quality, from the profile as it is now: an
 edited hint or rule moves the takes on the next run, and a removed one leaves them unknown. `inventory.md` and
 `quality.md` group by class, and `mega-asr-loop score --by class` gives the per-class error rates.
+
+### Superwhisper
+
+`kind = "superwhisper"`, `path` the recordings folder (default `~/Documents/superwhisper/recordings`): one folder per
+take, named by its Unix start time, with `meta.json` and `output.wav`. `rawResult` is the recorded output (engine
+`superwhisper`, family `whisper`, `mode` the app's mode, `timing` its `segments`) and the take's `engine` label in
+labels.jsonl; `result` and `llmResult` are further outputs with `postprocessed: true` and `path` naming the field,
+only where they differ, and never vote in `select`. Flags: `no-audio`, `no-meta`, `bad-meta`, `empty` (no
+`rawResult`), `cancelled` (under 0.3 s). The split is by day under `salt_superwhisper`, held out at
+`heldout_superwhisper` (default 0.20).
+
+In `~/Documents` with iCloud's Optimize Mac Storage most files are **dataless**: listed with their size, the bytes
+in iCloud, and any read downloads them. `inventory` therefore only stats the folder: a dataless `meta.json` is
+counted and not read, a dataless WAV is not measured, and each take carries `source.meta_resident` and
+`audio.resident`, recomputed on every run. To use the audio:
+
+```bash
+mega-asr-loop inventory --materialize         # prints the bytes to copy and to download; copies nothing
+mega-asr-loop inventory --materialize --yes   # reads each file once into <data>/audio/sw/<folder>/, mode 600
+```
+
+Every later run reads the copy, and `source.wav` names it. The download also lands in the source folder, so the
+disk peak is twice the printed size until you evict the originals (`brctl evict <path>`); the copies stay. A file
+whose download stalls past 300 s is left dataless and the next `--materialize` resumes.
 
 ### Merge by id
 

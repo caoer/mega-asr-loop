@@ -1,0 +1,24 @@
+{
+ "appVersion": "1.44.0",
+ "languageSelected": "en",
+ "datetime": "2026-01-01T10:00:00",
+ "duration": 3000,
+ "modelName": "Ultra (Cloud)",
+ "modeName": "lockin (Custom)",
+ "recordingDevice": "",
+ "rawResult": "um so the parser should uh skip blank lines",
+ "result": "Um, so the parser should, uh, skip blank lines.",
+ "llmResult": "The parser should skip blank lines.",
+ "segments": [
+  {
+   "start": 0.0,
+   "end": 1.5,
+   "text": "um so the parser"
+  },
+  {
+   "start": 1.5,
+   "end": 2.9,
+   "text": "should uh skip blank lines"
+  }
+ ]
+}

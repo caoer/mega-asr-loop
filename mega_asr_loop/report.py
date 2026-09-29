@@ -13,7 +13,7 @@ from pathlib import Path
 from .devices import CLASSES, is_known
 
 DUR_BINS = ((0, 3), (3, 10), (10, 30), (30, 60), (60, 120), (120, math.inf))  # seconds, [lo, hi): audio-mining's
-KIND_OF_PREFIX = {"mv": "megavoice", "sp": "spokenly", "dir": "folder"}
+KIND_OF_PREFIX = {"mv": "megavoice", "sp": "spokenly", "dir": "folder", "sw": "superwhisper"}
 NARROWBAND_HZ = 4500
 
 

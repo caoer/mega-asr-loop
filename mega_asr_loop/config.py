@@ -46,8 +46,9 @@ SCHEMA = {
     "select": {"tau": ("num", 0.25), "snr_floor_db": ("num", 5.0), "srmr_floor": ("num", 1.0),
                "engines": ("strs", [])},  # [] = every engine's outputs vote
     "split": {"salt": ("str", "v1"), "heldout": ("num", 0.30),  # salt_<kind> / heldout_<kind>: "" / 0 inherit
-              **{f"salt_{k}": ("str", "") for k in ("megavoice", "spokenly", "folder")},
-              **{f"heldout_{k}": ("num", 0.0) for k in ("megavoice", "spokenly", "folder")}},
+              **{f"salt_{k}": ("str", "") for k in ("megavoice", "spokenly", "folder", "superwhisper")},
+              **{f"heldout_{k}": ("num", 0.0) for k in ("megavoice", "spokenly", "folder")},
+              "heldout_superwhisper": ("num", 0.20)},  # its day-split held-out is its own English set
     "annotator": {"command": ("argv", "")},
     "calibrate": {"dev": ("int", 100), "heldout": ("int", 50), "floor": ("num", 0.10), "seed": ("str", "calib-v1"),
                   "batch": ("int", 30), "review_dev": ("int", 30), "review_heldout": ("int", 10),
@@ -60,6 +61,7 @@ SOURCE_KINDS = {
                   "labels": ("path", ""), "transcripts": ("paths", [])},  # labels "": <store>/../labels.jsonl
     "spokenly": {"history": ("path", "~/Library/Application Support/Spokenly/History")},
     "folder": {"path": ("path", REQUIRED), "text": ("bool", False)},
+    "superwhisper": {"path": ("path", "~/Documents/superwhisper/recordings")},
 }
 # [[source.device_hint]], on any source: what the user recalls recording on (mega_asr_loop/devices.py)
 HINT = {"hint": ("str", REQUIRED), "class": ("str", ""), "from": ("day", ""), "to": ("day", ""), "rule": ("str", "")}

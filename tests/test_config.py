@@ -35,7 +35,7 @@ def refused(tmp_path, text):
 
 def test_example_is_valid_and_fills_defaults(home):
     cfg = C.load(EXAMPLE)
-    assert [s["kind"] for s in cfg["source"]] == ["megavoice", "spokenly", "folder"]
+    assert [s["kind"] for s in cfg["source"]] == ["megavoice", "spokenly", "folder", "superwhisper"]
     assert cfg["engine"]["doubao"]["cloud"] is True
     assert cfg["profile"]["data"] == str(home / ".local/share/mega-asr-loop/default")
     assert cfg["source"][2]["path"] == str(home / "recordings")

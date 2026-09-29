@@ -37,6 +37,10 @@ kind = "folder"
 path = "~/recordings"   # <name>.wav with an optional <name>.txt; a YYYYMMDD name prefix is the day
 text = true
 
+[[source]]
+kind = "superwhisper"
+path = "~/Documents/superwhisper/recordings"   # iCloud-dataless files are counted, not read: see `inventory --materialize`
+
 # The class of each device: close-talk, far-field or unknown, keyed by the name the inventory's Device table
 # shows for a recorded device, or by a hint's text.
 [devices]
@@ -77,7 +81,8 @@ engines = []    # the engines whose outputs vote; [] = every engine a take has
 [split]         # changing a rule constant means a new salt, and a new corpus
 salt = "v1"
 heldout = 0.30
-# salt_spokenly = "v1"   # per source kind (megavoice, spokenly, folder): salt_<kind> / heldout_<kind>
+# salt_spokenly = "v1"   # per source kind (megavoice, spokenly, folder, superwhisper): salt_<kind> / heldout_<kind>
+# salt_superwhisper = "sw-v1"   # heldout_superwhisper defaults to 0.20, its own English held-out set
 
 [annotator]     # optional: a command that reads a packet on stdin and writes JSONL on stdout
 command = ""

@@ -79,10 +79,16 @@ def cmd_score(a):
 def cmd_inventory(a):
     from . import inventory, quality, sources
     cfg = _load(a)
+    if a.materialize:
+        from .sources import superwhisper
+        m = superwhisper.materialize(cfg, yes=a.yes)
+        if m["refused"]:
+            return 2
     root = C.ensure_data_root(cfg["profile"]["data"])
     for s in sources.ingest(cfg, labels_are_truth=a.labels_are_truth, workers=a.workers):
         print(f"{s['source']}: {s['rows']} take(s), {s['added']} new, {s['updated']} updated"
-              + (f", {s['skipped']} skipped" if s["skipped"] else ""))
+              + (f", {s['skipped']} skipped" if s["skipped"] else "")
+              + (f", {s['labels']} new engine label(s)" if s.get("labels") else ""))
         for n in s["notes"]:
             print(f"  {n}")
     measure = not a.no_quality
@@ -483,6 +489,10 @@ def build_parser():
     p.add_argument("--no-quality", action="store_true", help="skip the audio measurement (language and reports only)")
     p.add_argument("--labels-are-truth", action="store_true",
                    help="a folder source's <name>.txt is the reference (tier label), not only a recorded output")
+    p.add_argument("--materialize", action="store_true",
+                   help="first copy every superwhisper source's WAVs and meta.json under the data root, reading "
+                        "iCloud-dataless files once (prints the bytes; copies only with --yes)")
+    p.add_argument("--yes", action="store_true", help="--materialize: copy after printing the bytes")
     p.set_defaults(fn=cmd_inventory)
 
     p = sub.add_parser("calibrate", help="build references for a sample of takes: sample, packets, annotate, "

@@ -1,0 +1,12 @@
+{
+ "appVersion": "1.44.0",
+ "languageSelected": "en",
+ "datetime": "2026-01-02T09:00:00",
+ "duration": 1500,
+ "modelName": "Pro",
+ "modeName": "Default",
+ "recordingDevice": "",
+ "rawResult": "this text is in the cloud only",
+ "result": "this text is in the cloud only",
+ "segments": []
+}
