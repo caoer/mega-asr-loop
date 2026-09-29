@@ -111,7 +111,7 @@ def test_megavoice_one_replay_dir_per_process_and_ids_mapped_back(tmp_path, env)
         (o,) = decoded(r, "fa")
         sha8 = r["audio"]["sha256"][:8]
         assert o["text"] == f"funasr:{sha8}"
-        assert o["text_raw"] == f"raw funasr:{sha8}"  # found through `target locked: replay <name>`
+        assert o["text_raw"] == f"raw funasr:{sha8}"  # found through `<ts>: target locked: replay <name>`
         assert (o["path"], o["model"], o["variant"], o["config_sha"]) == ("whole", "qwen3-0.6b-q8_0.gguf", "base",
                                                                          s["config_sha"])
         assert o["latency_ms"] == 350
@@ -119,6 +119,18 @@ def test_megavoice_one_replay_dir_per_process_and_ids_mapped_back(tmp_path, env)
                                   "origin": {"start": "whole", "end": "whole"}, "text_raw": o["text_raw"],
                                   "text": o["text"]}]
     assert all(c["chunks"] and not Path(c["chunks"]).exists() for c in reps)  # the chunk WAVs are gone too
+
+
+@pytest.mark.parametrize("one_line", [False, True])
+def test_megavoice_raw_text_through_either_target_line(tmp_path, env, monkeypatch, one_line):
+    """The replay take's raw text is found through megavoice's `<ts>: target locked: replay <name>` line, and
+    through an older build's `recording <ts>; target locked: replay <name>`."""
+    if one_line:
+        monkeypatch.setenv("FAKE_MEGAVOICE_ONE_LINE", "1")
+    E.run(env, "fa")
+    for r in store(env).values():
+        (o,) = decoded(r, "fa")
+        assert o["text_raw"] == f"raw funasr:{r['audio']['sha256'][:8]}"
 
 
 def test_megavoice_keeps_each_chunk(tmp_path, env):

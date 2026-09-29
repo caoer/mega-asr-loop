@@ -14,7 +14,9 @@ guessed.
 A take recorded since mega-asr wrote records has `<ts>.events.jsonl`, its record: one JSON object per line,
 `{"v":1,"at":…,"ev":…}` and the ev's fields. The record comes first: the reader writes every event into
 `context.events` (the whole file each run, since a stored list is replaced, not merged), the take's present state
-into `context.outcome`, and the flags it gives. A take without a record reads from the log alone.
+into `context.outcome`, and the flags it gives. Each `retranscribe` line is a further recorded output, `path`
+`retranscribe` (`retranscribe <n>` from the second on), so it never meets the delivered output under one identity.
+A take without a record reads from the log alone.
 """
 import datetime
 import json
@@ -169,6 +171,21 @@ def record_flags(evs):
     return flags
 
 
+def retranscribed(evs):
+    """The recorded outputs of a take's `retranscribe` lines: engine and model from the line, never delivered."""
+    outs = []
+    for e in evs:
+        if e["ev"] != "retranscribe":
+            continue
+        n = e.get("n") or 1
+        outs.append({"engine": e.get("engine") or "unknown", "model": e.get("model") or None, "kind": "recorded",
+                     "path": "retranscribe" if n == 1 else f"retranscribe {n}", "config_sha": None,
+                     "text": e.get("text") or None, "text_raw": e.get("raw") or None,
+                     "latency_ms": e.get("latency_ms"), "error": e.get("err") or None, "at": e.get("at"),
+                     "delivered": False})
+    return outs
+
+
 def target_text(t):
     """A record's target as megavoice logs it (`target locked: …`)."""
     if not t:
@@ -269,7 +286,7 @@ def rows(src, cfg, known, labels_are_truth=False, workers=None):
         row = {"id": rid, "audio": audio_facts(str(wav), known.get(rid)), "device": device, "flags": flags,
                "source": {"kind": "megavoice", "wav": str(wav), "day": start.date().isoformat(),
                           "recorded_at": aware.isoformat(timespec="seconds"), "files": files},
-               "outputs": _outputs(comp, txt, raw, eng, llm, lg.get("recovered"), engine),
+               "outputs": _outputs(comp, txt, raw, eng, llm, lg.get("recovered"), engine) + retranscribed(evs or []),
                "context": context}
         lab = labels.get(stamp)
         if lab and lab.get("label_source") != "cleared":

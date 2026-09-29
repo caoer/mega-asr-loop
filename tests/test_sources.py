@@ -262,6 +262,24 @@ def test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole(events_store)
     assert after["flags"] == ["cancelled", "resent"]
 
 
+def test_megavoice_retranscribe_is_a_recorded_output_of_its_own(events_store):
+    d, cfg = events_store
+    rows, _ = event_rows(events_store)
+    re1 = {"engine": "doubao", "model": "bigmodel", "kind": "recorded", "path": "retranscribe", "config_sha": None,
+           "text": "春天的公园开满了花。", "text_raw": "春天的公园开满了花。", "latency_ms": 620, "error": None,
+           "at": "2020-05-04T09:32:00.000+08:00", "delivered": False}
+    assert [o["path"] for o in rows["093000"]["outputs"]] == [None, "retranscribe"]
+    assert rows["093000"]["outputs"][1] == re1
+    S.ingest(cfg, workers=1)
+    with open(d / "utterances" / f"{EV}093000.events.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"v":1,"at":"2020-05-04T09:40:00.000+08:00","ev":"retranscribe","n":2,"engine":"doubao",'
+                '"model":"bigmodel","latency_ms":700,"err":"connection reset"}\n')
+    S.ingest(cfg, workers=1)
+    outs = R.load(cfg["profile"]["data"])[f"mv:{EV}093000"]["outputs"]
+    assert [o["path"] for o in outs] == [None, "retranscribe", "retranscribe 2"] and outs[1] == re1
+    assert outs[2]["error"] == "connection reset" and outs[2]["text"] is None
+
+
 def test_megavoice_take_without_a_record_reads_as_today(events_store):
     rows, _ = event_rows(events_store)
     r = rows["104000"]

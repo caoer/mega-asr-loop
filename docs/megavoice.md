@@ -6,8 +6,8 @@ either side fails a test rather than a run.
 
 | # | contract | the loop's side | the test that holds it |
 |---|---|---|---|
-| I1 | the store layout and log lines | `sources/megavoice.py` | `tests/test_sources.py`: `test_megavoice_every_field`, `test_megavoice_device_is_the_input_record_the_log_or_unknown`, `test_megavoice_compare_record_labels_and_log` on `tests/fixtures/store-megavoice/`; the record: `test_megavoice_record_every_event_kind_lands_in_context_events`, `test_megavoice_torn_record_reads_up_to_the_torn_line`, `test_megavoice_cancelled_then_resent_is_exported`, `test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole`, `test_megavoice_take_without_a_record_reads_as_today` on `tests/fixtures/store-megavoice/events/` |
-| I2 | `megavoice replay` | `engines/megavoice.py` | `tests/test_engines.py`: `test_megavoice_one_replay_dir_per_process_and_ids_mapped_back`, `test_the_engine_stays_pinned`, `test_a_foreign_lock_refuses_the_replay_dir`, against `tests/fake-megavoice` |
+| I1 | the store layout and log lines | `sources/megavoice.py` | `tests/test_sources.py`: `test_megavoice_every_field`, `test_megavoice_device_is_the_input_record_the_log_or_unknown`, `test_megavoice_compare_record_labels_and_log` on `tests/fixtures/store-megavoice/`; the record: `test_megavoice_record_every_event_kind_lands_in_context_events`, `test_megavoice_torn_record_reads_up_to_the_torn_line`, `test_megavoice_cancelled_then_resent_is_exported`, `test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole`, `test_megavoice_retranscribe_is_a_recorded_output_of_its_own`, `test_megavoice_take_without_a_record_reads_as_today` on `tests/fixtures/store-megavoice/events/` |
+| I2 | `megavoice replay` | `engines/megavoice.py` | `tests/test_engines.py`: `test_megavoice_one_replay_dir_per_process_and_ids_mapped_back`, `test_megavoice_raw_text_through_either_target_line`, `test_the_engine_stays_pinned`, `test_a_foreign_lock_refuses_the_replay_dir`, against `tests/fake-megavoice` |
 | I3 | the settings a candidate may change, and the vocabulary files | `tune/`, `post.py` | `tests/test_tune.py`: `test_post_matches_megavoice_on_the_fixture_table` (outputs generated once with megavoice), `test_settings_candidate_goes_through_the_engine_and_never_touches_the_live_config` |
 | I4 | the FunASR root and the resident protocol | `engines/funasr_cli.py`, `recipes/funasr-nano/prepare.py` | `tests/test_engines.py`: `test_funasr_cli_resident`, `test_funasr_cli_restarts_a_dead_process`; `tests/test_lora.py` (prepare) — against `tests/fake-engine` |
 | I5 | a tuned LLM file goes in through `asr.funasr.llm` | `tune/lora_funasr_nano.py` | `tests/test_predict.py`: `test_verify_reproduces_the_gate_table` (a candidate LLM through funasr-cli); `tests/test_lora.py` |
@@ -44,6 +44,9 @@ its engine, when FunASR was its only one. `session: cancelled <ts>` and `session
 The record comes first, the log for a take without one. The loop writes the whole record into `context.events`
 on every run, the take's present state into `context.outcome` (docs/record.md § Outcome and flags of a megavoice take), and the flags the
 record gives; `context.target` stays the string megavoice logs, else the one it would log for `start.target`.
+Each `retranscribe` line is also a recorded output: engine and model from the line, `path` `retranscribe`
+(`retranscribe <n>` from the second on), never delivered; it votes by its family like any output. Window titles
+stay in `context.events`: the data root is private.
 
 ## I2: replay
 
@@ -53,8 +56,10 @@ megavoice [--config F] [--set k=v]... replay [-data DIR] [-out DIR] WAV...
 
 Replay streams each WAV through megavoice's own controller at real time, as a take: whole-window decoding up to
 `take.whole_max`, chunks beyond, hotwords and corrections as the app applies them. It prints each text, writes
-`-out/<name>.txt`, keeps its takes under `-data`, and logs `session: recording <ts>; target locked: replay <name>`,
-which maps a replay take back to its WAV. `--set compare.on=true` writes compare records. The loop pins every call
+`-out/<name>.txt`, keeps its takes under `-data`, and logs `session: recording <ts>`,
+then `session: <ts>: target locked: replay <name>, <n> ms after the tap`, which maps a replay take back to its
+WAV; an older build logs both on one line, `session: recording <ts>; target locked: replay <name>`, and the loop
+reads either. `--set compare.on=true` writes compare records. The loop pins every call
 with `--set asr.engine=<engine> --set compare.on=false`, gives each process its own `-data` dir, and never runs
 `toggle`, `cancel`, `restart` or `quit`: replay does not talk to the running app. `megavoice config show` prints
 the effective settings the loop hashes into each decode's config.

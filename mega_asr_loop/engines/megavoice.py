@@ -3,8 +3,9 @@
 Every call pins the engine (`--set asr.engine=<e> --set compare.on=false`), so an unpinned replay can never send
 audio to a cloud backend the profile did not name. Each process gets its own `-data` dir, locked while it runs:
 two processes sharing one corrupt it. The WAVs go in as `t000000.wav`... links, so any source name is safe; the
-text comes back as `-out/<name>.txt` and the stdout row, and the log line `session: recording <ts>; target locked:
-replay <name>` maps the replay's own take back to the row, for its `.raw.txt`. Vocabulary files are read from
+text comes back as `-out/<name>.txt` and the stdout row, and the log line `session: <ts>: target locked: replay
+<name>, <n> ms after the tap` (an older build: `session: recording <ts>; target locked: replay <name>`) maps the
+replay's own take back to the row, for its `.raw.txt`. Vocabulary files are read from
 `$XDG_CONFIG_HOME/megavoice/`, so a decode runs with XDG_CONFIG_HOME at a copy of the variant's files. The live
 app is never touched: replay does not talk to the running agent. `-chunks` has replay write each take's chunks
 (`<name>/chunks.tsv`: sample offsets, both edge reasons, raw and final text), kept on the output as `segments`; a
@@ -24,7 +25,8 @@ from .. import config as C
 from .base import BASE, Engine, EngineError, Unavailable, file_id, file_sha, go_duration, vocabulary
 
 DECODE_TABLES = ("asr", "take", "post")
-REPLAY_RE = re.compile(r"session: recording (\S+?)(?: from .+?)?; target locked: replay (\S+)\s*$")
+REPLAY_RE = (re.compile(r"session: (\d{8}-\d{6}(?:-\d+)?): target locked: replay (\S+?), -?\d+ ms after the tap\s*$"),
+             re.compile(r"session: recording (\S+?)(?: from .+?)?; target locked: replay (\S+)\s*$"))  # older builds
 LLM_DEFAULT = "models/qwen3-0.6b-q8_0.gguf"
 
 
@@ -280,7 +282,7 @@ class Megavoice(Engine):
     def _raw(logp, data, name):
         """The replay take's raw text, found through the log line that names the source."""
         for line in logp.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = REPLAY_RE.search(line)
+            m = REPLAY_RE[0].search(line) or REPLAY_RE[1].search(line)
             if m and m.group(2) == name:
                 raw = data / f"{m.group(1)}.raw.txt"
                 return raw.read_text(encoding="utf-8").rstrip("\n") if raw.is_file() else None

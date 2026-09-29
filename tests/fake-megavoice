@@ -4,7 +4,8 @@ WAV...`.
 
 `config show` prints the effective settings as TOML (defaults, then the file, then the sets), as megavoice does.
 `replay` writes each WAV as a take in D (`<ts>.wav`, `.txt`, `.raw.txt`), logs megavoice's lines to stderr
-(`session: recording <ts>; target locked: replay <name>`), writes O/<name>.txt and prints megavoice's stdout rows.
+(`session: recording <ts>`, then `session: <ts>: target locked: replay <name>, 3 ms after the tap`; with
+$FAKE_MEGAVOICE_ONE_LINE set, an older build's `session: recording <ts>; target locked: replay <name>`), writes O/<name>.txt and prints megavoice's stdout rows.
 The text is `<engine>:<first 8 hex of the WAV's sha256>`, the raw text `raw <engine>:<...>`, so a test can tell
 which take got which answer. `version` (unknown with $FAKE_MEGAVOICE_OLD set, as before the chunker version) prints `chunker<TAB>$FAKE_MEGAVOICE_CHUNKER` (default 1). With -chunks, a take
 of take.whole_max or less is one chunk (edges whole, the take's text); a longer one is two halves (start|pause,
@@ -144,7 +145,11 @@ for i, w in enumerate(wavs):
     name = os.path.basename(w)[:-4]
     ts = f"20000101-00{i // 60:02d}{i % 60:02d}"
     now = datetime.datetime.now().strftime("%Y/%m/%d %H:%M:%S.%f")
-    print(f"{now} session: recording {ts}; target locked: replay {name}", file=sys.stderr, flush=True)
+    if os.environ.get("FAKE_MEGAVOICE_ONE_LINE"):
+        print(f"{now} session: recording {ts}; target locked: replay {name}", file=sys.stderr, flush=True)
+    else:
+        print(f"{now} session: recording {ts}\n{now} session: {ts}: target locked: replay {name}, 3 ms after the tap",
+              file=sys.stderr, flush=True)
     shutil.copyfile(w, os.path.join(data, ts + ".wav"))
     sha8 = hashlib.sha256(open(w, "rb").read()).hexdigest()[:8]
     text, raw = f"{engine}:{sha8}", f"raw {engine}:{sha8}"
