@@ -61,6 +61,18 @@ def test_staged_diff_is_scanned(repo):
     assert [(f, k) for f, _, k, _ in P.scan(repo)] == [("(staged diff)", "home path")]
 
 
+def test_published_string_passes_and_bare_token_on_the_same_line_hits(repo, tmp_path, capsys):
+    author = "Alex Chen of example.org"
+    (repo / "m.toml").write_text(f'author = "{author.upper()}"\nowner = "{author}" # alex, example.org\n')
+    assert P.scan(repo, ["Alex", "example.org"], [author]) == [
+        ("m.toml", 2, "private token", "Alex"), ("m.toml", 2, "private token", "example.org")]
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"[private]\ntokens = ['Alex', 'example.org']\npublic = ['{author}']\n")
+    (repo / "m.toml").write_text(f'author = "{author}"\n')
+    assert cli.main(["--config", str(cfg), "check", "private", "--repo", str(repo)]) == 0
+    assert "clean" in capsys.readouterr().out
+
+
 def test_cli_exit_codes_and_profile_tokens(repo, tmp_path, capsys):
     cfg = tmp_path / "config.toml"
     cfg.write_text(f"[private]\ntokens = ['{TOKEN}']\n")

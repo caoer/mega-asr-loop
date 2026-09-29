@@ -63,6 +63,9 @@ never in this repo. Audio leaves the machine only for a cloud engine your profil
 loop prints the hours it will send. `mega-asr-loop check private` refuses home paths, keys and your private tokens
 in the tree and the staged diff; gate every commit on it.
 
+Contributing to this repo: its commits are published as they are, so each clone runs `pubmirror install` once
+([pubmirror](https://github.com/caoer/pubmirror), on `PATH`); its hooks scan every commit against `.pubmirror.toml`.
+
 ## License
 
 Apache-2.0 (`LICENSE`).
