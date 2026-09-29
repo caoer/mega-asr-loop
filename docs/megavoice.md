@@ -27,11 +27,13 @@ Under `store.data` (default `~/.local/share/megavoice/utterances`), one set of f
   ev's fields. `v` on a line is the event format's version, not the take row's schema `v`; `at` is RFC 3339 with
   milliseconds and offset. The evs: `start` (`trigger`, `tap_at`, `target {kind, pane, workspace, app, pid,
   bundle_id, title}`, `engine`, `model`, `build`, `prev {id, gap_s}`), `mic_live`, `no_signal`, `backup_on`
-  (`after_s`), `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown, `why`, `dur_s`), `send_on`,
-  `text` (`engine`, `raw_chars`, `chars`, `failed_chunks`, `latency_ms`, `stream_err`, `sha256`, `audio`), `hold`
-  (`why` cancelled/deliver_failed/asr_failed/interrupted/empty), `deliver` (`n`, `via` auto/hotkey/page/cli,
-  `caller`, `target`, `ok`, `err`, `chars`, `received`, `submit`, `source`, `text`), `recover`, `retranscribe`
-  (`n`, `engine`, `model`, `raw`, `text`, `latency_ms`, `err`), `seen`. A line that does not parse, such as one a
+  (`after_s`), `backup_off` (`after_s`, `why`), `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown,
+  `why`, `via` menu/ctl, `dur_s`), `send_on`, `text` (`engine`, `raw_chars`, `chars`, `failed_chunks`, `latency_ms`,
+  `stream_err`, `sha256`, `audio`), `hold` (`why` cancelled/deliver_failed/asr_failed/interrupted/delivery_cut/empty),
+  `deliver` (`n`, `via` auto/hotkey/page/cli, `caller`, `target`, `ok`, `err`, `chars`, `submit`, `source`, `text`),
+  `received` (`n`, `received` whole/short/unknown, `why`: the target read back after deliver `n`), `recover`,
+  `retranscribe` (`n`, `engine`, `model`, `raw`, `text`, `latency_ms`, `err`, `audio`), `seen`, `dismiss` and
+  `undismiss` (no fields; the later of the two decides). A line that does not parse, such as one a
   crash cut, is skipped. A take under 0.3 s keeps its record and loses its WAV; the loop lists takes by WAV.
 
 Beside the store, `labels.jsonl` holds the compare panel's labels; a take's last row is its label. The serve log
