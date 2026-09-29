@@ -2,7 +2,8 @@
 
 `new <run>` writes `runs/<run>/prediction.md` (what each change should move, by how much, by what mechanism, at what
 cost) and `gate.toml` (the items and their rules, the engine and its decode path). `seal <run>` snapshots what the
-run will be measured on — the held-out and dev take ids, their references, copies of the vocabulary files and the
+run will be measured on — the held-out and dev take ids, their references with their backing votes, the voting
+families' texts and the takes' segment categories, the audit references, copies of the vocabulary files and the
 terms list, the engine's config — and hashes all of it into `run.json`. From then on `verify` and every `tune ...
 --run` refuse a run that is not sealed, and a sealed file that changes is recorded in `edited_after_seal`, which
 keeps the run from ever being complete. docs/predict.md is the user's page.
@@ -19,15 +20,19 @@ from importlib import resources
 from pathlib import Path
 from string import Template
 
+from . import backing as B
+from . import dataset as D
 from . import engines as E
 from . import gate as G
 from . import record as R
+from .score import Unmeasured
 from .engines.base import BASE, Variant, config_sha, file_sha, vocabulary
 
 RUNS = "runs"
 PLACEHOLDER = "‹"
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 VOCAB = {"hotwords": "hotwords.txt", "corrections": "corrections.tsv"}
+AUDIT = "audit.jsonl"
 
 
 class RunError(Exception):
@@ -81,6 +86,8 @@ class Run:
     def sealed_files(self):
         """The files the seal covers, relative to the run dir."""
         out = ["prediction.md", "gate.toml", "snapshot.json", "refs.jsonl"]
+        if (self.dir / AUDIT).exists():
+            out.append(AUDIT)
         for sub in ("ids", "vocab"):
             d = self.dir / sub
             if d.is_dir():
@@ -100,6 +107,14 @@ class Run:
     def refs(self):
         return {r["id"]: r for r in (json.loads(x) for x in (self.dir / "refs.jsonl").read_text(
             encoding="utf-8").splitlines() if x.strip())}
+
+    def audit_refs(self):
+        """{id: text} of the sealed audit references (empty without an audit)."""
+        p = self.dir / AUDIT
+        if not p.exists():
+            return {}
+        return {r["id"]: r["reference"] for r in (json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()
+                                                  if x.strip())}
 
     def base_variant(self):
         """The base as sealed: the engine's own settings with the snapshot's copies of the vocabulary files."""
@@ -192,13 +207,19 @@ def _tv(v):
     return json.dumps(v, ensure_ascii=False)
 
 
-def gate_toml(engine, decode, terms, labels, langs=G.LANGS):
+def gate_toml(engine, decode, terms, labels, langs=G.LANGS, chunked=False, voting=False):
+    """chunked: the held-out takes include takes over whole_max (the chunk-forced item); voting: the run has 2 or more
+    voting families on most held-out references (the decode-events item, which needs backed runs)."""
     items = []
     if terms:
         items.append(("term hit rate", "terms", "min_delta", 5.0))
     items += [("overall error rate", "rate", "max_delta", 0.0),
               ("content-token deletions", "content_deletions", "max_ratio", 1.1)]
     items += [(f"{lg} error rate", f"rate@{lg}", "max_delta", 0.5) for lg in G.LANGS if lg in langs]
+    if chunked:
+        items.append(("forced-cut content deletions", "content_deletions@chunk-forced", "max_ratio", 1.1))
+        if voting:
+            items.append(("decode events", "decode_events", "max_delta", 0.0))
     items += [("latency p50", "latency_p50", "max_ratio", 1.1), ("latency p90", "latency_p90", "max_ratio", 1.1)]
     out = [
         "# The gate of this run, sealed with prediction.md by `mega-asr-loop predict seal`: fixed before any number",
@@ -213,6 +234,9 @@ def gate_toml(engine, decode, terms, labels, langs=G.LANGS):
         "ordinary = []             # terms that are ordinary words: `names` leaves them out",
         f"labels = {_tv(labels)}   # the tune's training labels (an export dir), for the convention check",
         "resamples = 10000         # paired bootstrap draws for each CI",
+        'tie = "on"                # the sensitivity verdict judges rate items (decision 7); "off" = charged values only',
+        'audit = ""                # the calibration round whose audit the seal copies; "" = the newest that covers',
+        "exclude_families = []     # families that never vote for this run (the training labels' engine, say)",
         "",
         "[decode]                  # the engine's decode path when this gate was written; seal refuses if it moved",
     ]
@@ -295,12 +319,92 @@ def new(cfg, rid, engine=None, labels=None, force=False):
         heldout=len(takes["heldout"]), heldout_h=f"{_hours(rows, takes['heldout']):.2f}", dev=len(takes["dev"]),
         tier="reviewed", convention=line))
     langs = {_tag(rows[i].get("lang")) for i in takes["heldout"]}
-    _write(run.dir / "gate.toml", gate_toml(engine, decode, terms, labels, langs))
+    whole_max = decode.get("whole_max_s") or 60.0
+    chunked = any(((rows[i].get("audio") or {}).get("dur_s") or 0) > whole_max for i in takes["heldout"])
+    voting = voting_share(cfg, eng, rows, takes["heldout"]) > 0.5
+    _write(run.dir / "gate.toml", gate_toml(engine, decode, terms, labels, langs, chunked, voting))
     run.save({"id": rid, "created": _now(), "host": socket.gethostname(), "status": "new", "engine": engine,
               "seal": None, "edited_after_seal": [], "hours_sent": {}, "gpu_minutes": None, "verify": None,
               "ran": []})
     return {"run": str(run.dir), "engine": engine, "heldout": len(takes["heldout"]), "dev": len(takes["dev"]),
             "warning": warn}
+
+
+def candidate_family(cfg, eng):
+    """The family of the gate's engine: both sides decode through it, so it never votes for either."""
+    return B.family_of(cfg.get("families") or {}, eng.name, eng.describe(BASE)["model"])
+
+
+def voting_share(cfg, eng, rows, ids, exclude=()):
+    """The share of the takes `ids` whose reference label has votes from 2 or more families that may vote for the
+    gate's engine."""
+    if not ids:
+        return 0.0
+    fams = cfg.get("families") or {}
+    labels = R.load_labels(cfg["profile"]["data"])
+    cand, n = candidate_family(cfg, eng), 0
+    for i in ids:
+        lab = labels.get((rows[i].get("reference") or {}).get("label") or "")
+        if lab and lab.get("votes"):
+            try:
+                B.mask(fams, lab, cand, exclude)
+                n += 1
+            except Unmeasured:
+                pass
+    return n / len(ids)
+
+
+def _backing_rows(cfg, rows, ids):
+    """{id: {label, family, votes, texts}} of the takes' reference labels: the votes when the label's text is the
+    reference's, the voting families' texts (for ref-gap insertions) and the label's provenance family."""
+    fams = cfg.get("families") or {}
+    labels = R.load_labels(cfg["profile"]["data"])
+    out = {}
+    for i in ids:
+        ref = rows[i].get("reference") or {}
+        lab = labels.get(ref.get("label") or "")
+        if not lab:
+            out[i] = {"label": None, "family": None, "votes": None, "texts": {}}
+            continue
+        same = lab.get("text") == ref.get("text")
+        out[i] = {"label": lab["id"], "family": B.label_family(fams, lab),
+                  "votes": (lab.get("votes") or None) if same else None,
+                  "texts": B.voting_texts(fams, rows[i]) if same and lab.get("votes") else {}}
+    return out
+
+
+def _categories(root, ids):
+    """{id: [category]} of each take's live segments."""
+    out = {}
+    for sg in R.load_segments(root).values():
+        if sg.get("take") in ids and not sg.get("superseded"):
+            out.setdefault(sg["take"], set()).add(sg["category"])
+    return {i: sorted(v) for i, v in out.items()}
+
+
+def _audit(cfg, gate, ids):
+    """(snapshot entry, [answer rows]) of the audit the gate names, or of the newest audit that covers any of ids;
+    (None, []) when there is none."""
+    root = Path(cfg["profile"]["data"])
+    cal = (D.load(root) or {}).get("calibration") or {}
+    want = gate["gate"]["audit"]
+    audits = [c["audit"] for c in cal.values() if isinstance(c, dict) and c.get("audit")]
+    if want:
+        a = (cal.get(want) or {}).get("audit")
+        if not a:
+            raise RunError(f"gate.audit {want!r}: no audit for that round in dataset.json (calibrate audit --round "
+                           f"{want})")
+    else:
+        cover = [a for a in audits if set(a.get("takes") or ()) & set(ids)]
+        a = max(cover, key=lambda x: x.get("at") or "") if cover else None
+    if not a:
+        return None, []
+    p = root / a["refs"]
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.is_file() else []
+    keep = [{"id": r["id"], "reference": r["reference"]} for r in rows if r["id"] in set(a.get("takes") or ())]
+    entry = {k: a.get(k) for k in ("round", "ref_error", "ci", "mode", "evidence", "lean", "partial", "at")}
+    entry["takes"] = len(keep)
+    return entry, keep
 
 
 def _differs(a, b):
@@ -337,13 +441,20 @@ def take_snapshot(cfg, run, gate):
     for name, ids in (("heldout", heldout), ("dev", dev), *((f"set-{k}", v) for k, v in sets.items())):
         _write(run.dir / "ids" / f"{name}.txt", "".join(i + "\n" for i in ids))
     refs = []
-    for i in dict.fromkeys([*heldout, *dev, *in_sets]):
+    order = list(dict.fromkeys([*heldout, *dev, *in_sets]))
+    backing, cats = _backing_rows(cfg, rows, order), _categories(cfg["profile"]["data"], set(order))
+    for i in order:
         r = rows[i]
         ref = r["reference"]
         refs.append({"id": i, "text": ref["text"], "tier": ref.get("tier"), "convention": ref.get("convention"),
                      "lang": _tag(r.get("lang")), "dur_s": (r.get("audio") or {}).get("dur_s"),
-                     "audio_sha": r["audio"]["sha256"], "split": _tag(r.get("split"))})
+                     "audio_sha": r["audio"]["sha256"], "split": _tag(r.get("split")),
+                     "categories": cats.get(i, []), **backing[i]})
     _write(run.dir / "refs.jsonl", "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in refs))
+    audit, answers = _audit(cfg, gate, [*heldout, *dev])
+    (run.dir / AUDIT).unlink(missing_ok=True)
+    if answers:
+        _write(run.dir / AUDIT, "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in answers))
     eng = engine_for(cfg, g["engine"])
     vd = run.dir / "vocab"
     vd.mkdir(mode=0o700)
@@ -375,9 +486,14 @@ def take_snapshot(cfg, run, gate):
     line, warn = convention_note(dict(ref_conv), labels)
     sel = hashlib.sha256("".join(f"{i}\t{_tag(r.get('split'))}\t{_tag(r.get('selection'))}\n"
                                  for i, r in sorted(rows.items())).encode()).hexdigest()
+    rules = (D.load(cfg["profile"]["data"]) or {}).get("rules") or {}
     snap = {"at": _now(), "store": {"takes": len(rows), "split_selection_sha": sel},
             "engine": {"name": g["engine"], "kind": eng.kind, "decode": live, "config_sha": config_sha(
                 eng.config(base))},
+            "backing": {"families": dict(cfg.get("families") or {}), "candidate_family": candidate_family(cfg, eng),
+                        "exclude": list(g["exclude_families"]), "rule": rules.get("backing"),
+                        "voted": sum(1 for x in refs if x["votes"])},
+            "audit": audit,
             "ids": {k: {"n": len(v), "sha": hashlib.sha256("".join(i + "\n" for i in v).encode()).hexdigest(),
                         "hours": round(_hours(rows, v), 4)}
                     for k, v in (("heldout", heldout), ("dev", dev), *((f"set-{k}", v) for k, v in sets.items()))},
@@ -418,7 +534,8 @@ def unmeasurable(run, gate):
     refs = run.refs()
     heldout = set(run.ids("heldout"))
     sets = {s["name"]: run.ids(f"set-{s['name']}") for s in gate["sets"]}
-    meta = {i: {"lang": r["lang"], "dur_s": r["dur_s"], "main": i in heldout} for i, r in refs.items()}
+    meta = {i: {"lang": r["lang"], "dur_s": r["dur_s"], "main": i in heldout, "categories": r.get("categories")}
+            for i, r in refs.items()}
     g = gate["gate"]
     terms = G.term_tokens(G.read_terms(run.dir / "vocab" / "terms.txt"), g["mode"]) if g["terms"] else []
     out = []

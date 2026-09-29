@@ -63,12 +63,14 @@ def cmd_check(a):
 
 
 def cmd_score(a):
-    from . import record, score
+    from . import backing, record, score
     cfg = _load(a)
     modes = a.mode or ["normalized", "verbatim"]
     terms = score.read_terms(a.terms) if a.terms else []
-    rows = record.load(cfg["profile"]["data"]).values()
-    cells, clips, info = score.score_store(rows, modes, a.tier, terms, a.by)
+    root = cfg["profile"]["data"]
+    rows = record.load(root).values()
+    bk = backing.for_score(cfg.get("families") or {}, record.load_labels(root)) if cfg.get("families") else None
+    cells, clips, info = score.score_store(rows, modes, a.tier, terms, a.by, bk)
     print(score.render(cells, clips, info, modes, a.tier, terms, a.resamples, a.by), end="")
     if a.json:
         Path(a.json).write_text(json.dumps({"|".join(k): t.as_dict() for k, t in cells.items()},

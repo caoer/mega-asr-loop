@@ -116,10 +116,12 @@ ceiling_hours = 0.0001
     return cfg
 
 
-def sealed(cfg, rid="r1", rows=ROWS, engine="cli", **kw):
+def sealed(cfg, rid="r1", rows=ROWS, engine="cli", tie="off", **kw):
     P.new(cfg, rid, engine=engine, **kw)
     run = P.Run(cfg, rid)
     gate = (run.dir / "gate.toml").read_text().replace("resamples = 10000", "resamples = 500")
+    if tie is not None:  # these takes carry no votes and no audit: the verdict would keep every run incomplete
+        gate = gate.replace('tie = "on"', f'tie = "{tie}"')
     (run.dir / "gate.toml").write_text(gate)
     (run.dir / "prediction.md").write_text(PREDICTION.format(run=rid, rows="\n".join(rows)))
     P.seal(cfg, rid)

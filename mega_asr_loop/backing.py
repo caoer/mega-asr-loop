@@ -20,41 +20,18 @@ reference's provenance family and any family a run names do not vote, and fewer 
 """
 import fnmatch
 from collections import Counter, defaultdict
-from importlib import resources
 
 from . import dataset as D
 from . import record as R
 from . import report as P
-from .score import TIERS, UNKNOWN, Unmeasured, align, backing_mask, best_guess, tokens
+from .score import TIERS, UNKNOWN, Unmeasured, align, backing_mask, best_guess, ref_gaps, t2s, t2s_fold, tokens
 
 RULE = "backing-v1"
 MODE = "folded"          # the gate's default alignment (decision 8): votes line up with the tokens a gate scores
 MAX_CELLS = 4_000_000    # label tokens × output tokens: a longer pair is skipped and listed, never aligned
 REFERENCE_FLOOR = "reviewed"
 
-_T2S = []
-
-
-def _fold():
-    """(name, function) of the traditional → simplified fold in use."""
-    if not _T2S:
-        try:
-            import opencc
-            _T2S.append(("opencc", opencc.OpenCC("t2s").convert))
-        except Exception:  # not installed, or a build without the t2s config: the built-in table
-            text = resources.files(__package__).joinpath("t2s.txt").read_text(encoding="utf-8")
-            table = {}
-            for line in text.splitlines():
-                if line and not line.startswith("#"):
-                    a, b = line.split("\t")
-                    table[ord(a)] = b
-            _T2S.append(("table", lambda s: s.translate(table)))
-    return _T2S[0]
-
-
-def t2s(text):
-    """Traditional characters written simplified, one character each (the table), before any vote or fold."""
-    return _fold()[1](text or "")
+_fold = t2s_fold         # (name, function) of the traditional → simplified fold: score.py owns it
 
 
 def family_of(families, engine, model=None):
@@ -136,6 +113,37 @@ def mask(families, lab, candidate=None, exclude=()):
     ex = sorted({f for f in (candidate, label_family(families, lab), *exclude) if f})
     voters, marks = backing_mask(lab.get("votes") or {}, ex)
     return {"voters": voters, "marks": marks, "excluded": ex, "warn": len(voters) < 3}
+
+
+def comparison(families, lab, texts, candidate=None, exclude=(), mode=MODE):
+    """(marks, gaps, voters) of label `lab` for a candidate of family `candidate`: the mask (mask()) and the ref-gap
+    evidence (score.ref_gaps) of the voters' texts, texts being voting_texts() of the label's take. Raises
+    score.Unmeasured below 2 voters."""
+    m = mask(families, lab, candidate, exclude)
+    voters = {f: ts for f, ts in texts.items() if f in m["voters"]}
+    return m["marks"], ref_gaps(label_tokens(lab["text"], mode), voters, mode), m["voters"]
+
+
+def for_score(families, labels):
+    """The `backing` function score.score_store takes: a take's reference label and outputs → (marks, gaps) for an
+    output's family, or None when the label has no votes, its text is not the reference's, the mode is not the votes'
+    mode, or fewer than 2 families may vote."""
+    cache = {}
+
+    def f(row, o, mode):
+        ref = row.get("reference") or {}
+        lab = labels.get(ref.get("label") or "")
+        if mode != MODE or not lab or not lab.get("votes") or lab.get("text") != ref.get("text"):
+            return None
+        cand = output_family(families, o)
+        key = (lab["id"], cand)
+        if key not in cache:
+            try:
+                cache[key] = comparison(families, lab, voting_texts(families, row), cand)[:2]
+            except Unmeasured:
+                cache[key] = None
+        return cache[key]
+    return f
 
 
 def references(takes, labels):

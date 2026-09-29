@@ -25,9 +25,10 @@ Everything lives under `<data>/runs/<run>/` (mode 700), never in the repo:
 | `prediction.md` | you, from `predict new` | what each change should do, what should not move, and the predicted measurements |
 | `gate.toml` | `predict new`, then you | the engine, the scoring, the items and their rules, the decode path |
 | `ids/heldout.txt`, `ids/dev.txt`, `ids/set-<name>.txt` | `predict seal` | the takes the run is measured on |
-| `refs.jsonl` | `predict seal` | their references, language, length and audio sha, as they were at the seal |
+| `refs.jsonl` | `predict seal` | their references, language, length and audio sha, as they were at the seal; each reference's label id, provenance family and backing votes, the voting families' texts, and the take's segment categories |
+| `audit.jsonl` | `predict seal` | the audit references of the calibration round `gate.audit` names (absent without an audit) |
 | `vocab/` | `predict seal` | copies of the hotwords, corrections and terms files the engine used |
-| `snapshot.json` | `predict seal` | the engine's decode path and config sha, the id lists' shas, the conventions |
+| `snapshot.json` | `predict seal` | the engine's decode path and config sha, the id lists' shas, the conventions, the family map and the gate engine's family, the audit's summary |
 | `run.json` | every step | the seal (a sha256 per sealed file), `status`, `edited_after_seal`, cloud hours sent, GPU minutes, what ran |
 | `hyps/<engine>/<variant>/<config_sha>.jsonl` | `verify` | every decode, cached and resumable |
 | `result.md`, `result.json` | `verify` | the gate table, the predictions against the measurements, the measures no item gates |
@@ -70,6 +71,9 @@ terms = "~/.config/megavoice/vocabulary.tsv"   # named terms, first tab column; 
 ordinary = []          # terms that are ordinary words, which `names` leaves out
 labels = ""            # the tune's training labels (an export dir): the label-convention check
 resamples = 10000
+tie = "on"             # the sensitivity verdict judges rate items; "off" = charged values only
+audit = ""             # the calibration round whose audit the seal copies; "" = the newest that covers the takes
+exclude_families = []  # families that never vote for this run (the training labels' engine, say)
 
 [decode]               # the engine's decode path when the gate was written
 whole_max_s = 60.0
@@ -89,8 +93,12 @@ An item is a measure and one rule against the base: `min_delta = d` (candidate �
 (candidate ≤ base + d) or `max_ratio = r` (candidate ≤ base × r). `predict new` writes the session's gate (decisions
 21 and 32): term hit rate ≥ base + 5 pt, overall error ≤ base, content-token deletions ≤ base × 1.1, each language
 ≤ base + 0.5 pt, latency p50 and p90 ≤ base × 1.1. It writes a language item only when your held-out takes have
-that language, and a term item only when the profile names a terms file. Add public-set items once they are fetched.
-examples/gate.toml is a worked gate.
+that language, and a term item only when the profile names a terms file. When the held-out takes include takes over
+the engine's `whole_max` it adds forced-cut content deletions (`content_deletions@chunk-forced`) ≤ base × 1.1, and,
+when in addition most held-out references have 2 or more voting families, decode events ≤ base. Add public-set
+items once they are fetched. examples/gate.toml is a worked gate.
+
+A gate never scores `engine` text: `tier = "engine"` is refused (engine text is a training label, not a reference).
 
 ### Measures
 
@@ -103,12 +111,33 @@ examples/gate.toml is a worked gate.
 | `terms` | named-term hit rate: occurrences the output kept / occurrences in the references | higher |
 | `names` | the same, leaving out `ordinary` terms | higher |
 | `punct` | punctuation errors / reference marks, verbatim | lower |
-| `content_deletions` | deleted reference tokens that are neither a filler nor inside an immediate repeat | lower |
+| `content_deletions` | deleted reference tokens that are neither a filler nor inside an immediate repeat, on the gate's mode alignment | lower |
+| `decode_events` | runs of 8 or more consecutive deleted reference tokens in one segment (below) | lower |
+| `backed` | the error rate over backed reference tokens, `ref-gap` insertions not charged | lower |
+| `audit` | the error rate against the audit references, on the audit subset | lower |
 | `latency_p50`, `latency_p90` | decode latency per take, seconds | lower |
 
 Scopes: `all` (the default: the held-out takes, less any public set's), `zh`, `en`, `mixed`, `le10`, `10-30`,
-`30-60`, `gt60` (take length in seconds), or a set's name. Every rate and count carries a paired bootstrap 95 %
-CI of its change: takes resampled with replacement, both sides together.
+`30-60`, `gt60` (take length in seconds), a segment category `whole`, `chunk-pause`, `chunk-forced`, `tail`
+(`rate`, `content_deletions` and `decode_events` only), or a set's name. Every rate and count carries a paired
+bootstrap 95 % CI of its change: takes resampled with replacement, both sides together.
+
+**One scorer per comparison.** Every gated count runs on the gate's mode: in `folded` (the default) 一二三 and 123
+are the same tokens, so a numeral written the other way is no content deletion; `asrbench` mode stays available
+for parity with `megameet score`. Traditional characters are written simplified before the `folded` alignment. The
+term measure tokenizes terms and text alike, in the gate's mode (asrbench's own `score` reads its terms unfolded).
+Fillers, punctuation, erhua (儿) and case-only differences are side counts on the verbatim score, printed under
+Not gated and never a gated measure. result.md names the mode in each table's header.
+
+**Categories and decode events** (a segment is a run of audio the runtime decodes at once: one `whole` window, or a
+chunk of a take over `whole_max`; `mega-asr-loop segment` cuts them). The take's reference is aligned to the
+output's per-segment texts in order. An error belongs to the segment whose text holds it; a deleted reference token
+to the segment of the last hypothesis token before it; an error within 3 tokens of a boundary between two chunks to
+the boundary's category (a forced cut is `chunk-forced`, a pause `chunk-pause`). A decode event is a run of 8 or
+more consecutive deleted reference tokens, placed whole in the segment where it begins, when that segment holds 20
+or more reference tokens and, when the reference has votes, 6 or more of the run's tokens are backed. It is defined
+against the reference, so a candidate that drops a base's hallucination scores no event. An engine that keeps no
+per-segment text leaves category items unmeasured; its takes count as one segment each for decode events.
 
 ## Sealing
 
@@ -116,11 +145,15 @@ CI of its change: takes resampled with replacement, both sides together.
 has a take in scope; a term item has a term in its references), then snapshots:
 
 - the held-out and dev takes with a reference of `tier` or above and readable audio, and each public set's takes;
-- their references, as refs.jsonl: verify scores against these even if the store's references change later;
+- their references, as refs.jsonl: verify scores against these even if the store's references change later; with
+  each its backing votes (when the label's text is the reference's), the voting families' texts and the take's
+  segment categories. Run `segment` and `backing` before the seal: a later run of either does not reach this run;
+- the audit references of `gate.audit`'s round (or the newest audit covering the takes), as audit.jsonl;
 - copies of the hotwords and corrections files the engine reads, and the terms file: the base decodes with these
   copies, so a table you edit between the seal and verify moves neither side;
-- the engine's decode path and config sha. The seal refuses when the engine's decode path is not the one gate.toml
-  `[decode]` names: the gate would be measuring a different path from the one it was written for.
+- the engine's decode path and config sha, and its family. The seal refuses when the engine's decode path is not the
+  one gate.toml `[decode]` names: the gate would be measuring a different path from the one it was written for. It
+  refuses an item whose scope holds no take, a category item on takes not yet segmented included.
 
 Then every sealed file's sha256 goes into run.json. A sealed run cannot be sealed again, and `predict new` refuses to
 rewrite it: a new prediction is a new run.
@@ -142,6 +175,18 @@ rewrite it: a new prediction is a new run.
   of megavoice's matcher (tests/fixtures/post/ holds megavoice's own outputs), so every engine is scored as the app
   would deliver its text. A candidate that changes nothing the engine reads, such as a corrections table on such an
   engine, reuses the base's decode: nothing is decoded or sent twice.
+- **The sensitivity verdict** (`tie = "on"`). A reference has its own errors, and a delta smaller than their
+  effect is not a result. Each `rate` item is read three ways: charged (every reference token, the item's own
+  numbers), backed-only (the tokens 2 or more independent families heard; the gate engine's family, each
+  reference's own family and `exclude_families` never vote; an insertion 2 families also made is `ref-gap` and not
+  charged) and on the audit subset against the independent audit references. The verdict is `worse` when the
+  backed-only CI lies above zero, `better` when it lies below zero and the audit subset's delta is below zero too,
+  otherwise `tie`. A tie passes a max_delta or max_ratio item (no worse) and fails a min_delta item (must improve);
+  `worse` holds the backed-only values to a max rule; `better` passes. Without 2 voting families, or without an
+  audit where only the audit could decide, the verdict is `unmeasured`: the item is judged on its charged values and
+  the run stays incomplete until it is measured or `tie = "off"`. result.md's Reference sensitivity table prints the
+  three deltas, the unconfirmed share, the ref-gap insertions, the verdict and why, and the audit's distance from the
+  gate references (their quality, never a tie band) with its evidence and lean.
 - **Warnings** in result.md name what moved since the seal: a vocabulary file, the engine's decode path or config,
   a reference, a take's audio, and a training-label convention that differs from the references'.
 - **Cloud engines.** A verify that would send more audio than the engine's `ceiling_hours` needs a sealed

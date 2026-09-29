@@ -9,6 +9,11 @@ measured, held?, why) and the measures no item gates. The run is `complete` only
 seal, every take decoded on both sides, every item was measured, and every prediction that missed has a why in
 `why.toml`; otherwise it is `incomplete`, with the reasons.
 
+Rate items carry the sensitivity verdict (decision 7, `gate.tie`): the charged delta, the backed-only delta over the
+tokens 2 or more independent families heard (the sealed votes; the gate engine's family and each reference's own
+family never vote) and the audit subset's delta against the sealed audit references. Category scopes and decode
+events read each output's per-segment text (decision 17); an engine that keeps none leaves those items unmeasured.
+
 `--dev` is the A/B a tune step picks with: the same tables on the dev takes, written to `runs/<run>/dev/`, leaving
 the run's status alone. Held-out takes are never decoded for it, and once a candidate has been verified on
 held-out, the run refuses any other: a candidate chosen on held-out is not a held-out number.
@@ -25,6 +30,7 @@ from . import gate as G
 from . import post
 from . import predict as P
 from . import record as R
+from . import score as S
 from .engines.base import Variant, config_sha, file_sha, hours
 
 CANDIDATES = "candidates"
@@ -101,10 +107,41 @@ def _drift(cfg, run, gate, snap, eng, base, rows, refs):
     return out
 
 
-def _stats(hyps, rows, refs, g, terms, table=None):
+def backing_of(refs, snap, g):
+    """{id: (marks, gaps)} of the sealed references the backed-only columns can read: votes from 2 or more families
+    after the gate engine's family, the reference's own and gate.exclude_families; votes over the gate's mode."""
+    bk = snap.get("backing") or {}
+    rule = bk.get("rule") or {}
+    if rule.get("mode", "folded") != g["mode"]:
+        return {}
+    out = {}
+    for i, r in refs.items():
+        if not r.get("votes"):
+            continue
+        ex = {f for f in (bk.get("candidate_family"), r.get("family"), *g["exclude_families"]) if f}
+        try:
+            voters, marks = S.backing_mask(r["votes"], ex)
+        except S.Unmeasured:
+            continue
+        texts = {f: t for f, t in (r.get("texts") or {}).items() if f in voters}
+        out[i] = (marks, S.ref_gaps(S.tokens(S.best_guess(r["text"]), g["mode"]), texts, g["mode"]))
+    return out
+
+
+def _parts(o, fld, table):
+    """[(text, category, end_reason)] of an output's per-segment text, or None when it keeps none."""
+    segs = o.get("segments")
+    if not segs or any(x.get(fld) is None for x in segs):
+        return None
+    return [(post.apply(table, x[fld]) if table else x[fld], x.get("category"), (x.get("origin") or {}).get("end"))
+            for x in segs]
+
+
+def _stats(hyps, rows, refs, g, terms, table=None, backing=None, audit=None):
     """Per-take stats of one side; table is the corrections table the loop applies (post.py) for an engine that
-    does not apply one itself."""
+    does not apply one itself; backing {id: (marks, gaps)} and audit {id: text} as backing_of and Run.audit_refs."""
     out, failed = {}, []
+    backing, audit = backing or {}, audit or {}
     for r in rows:
         x = hyps.get(r["id"])
         o = (x or {}).get("output") or {}
@@ -112,8 +149,9 @@ def _stats(hyps, rows, refs, g, terms, table=None):
             failed.append(r["id"])
             continue
         text = post.apply(table, o[g["field"]]) if table else o[g["field"]]
+        marks, gaps = backing.get(r["id"], (None, None))
         out[r["id"]] = G.take_stats(refs[r["id"]]["text"], text, o.get("latency_ms"), g["mode"], terms,
-                                    g["ordinary"])
+                                    g["ordinary"], marks, gaps, _parts(o, g["field"], table), audit.get(r["id"]))
     return out, failed
 
 
@@ -177,25 +215,52 @@ def verify(cfg, rid, cand, sets=None, files=None, dev=False, yes=False, workers=
 
     terms = G.term_tokens(G.read_terms(run.dir / "vocab" / "terms.txt"), g["mode"]) if g["terms"] else []
     tables = [post.read(v.files.get("corrections")) if loop_post else None for v in (base, variant)]
-    base_st, fail_b = _stats(E.Hyps(sb["hyps"]).load(), rows, refs, g, terms, tables[0])
-    cand_st, fail_c = _stats(E.Hyps(sc["hyps"]).load(), rows, refs, g, terms, tables[1])
+    bk, audit = backing_of(refs, snap, g), run.audit_refs()
+    base_st, fail_b = _stats(E.Hyps(sb["hyps"]).load(), rows, refs, g, terms, tables[0], bk, audit)
+    cand_st, fail_c = _stats(E.Hyps(sc["hyps"]).load(), rows, refs, g, terms, tables[1], bk, audit)
     mset = set(main)
-    tmeta = {r["id"]: {"lang": refs[r["id"]]["lang"], "dur_s": refs[r["id"]]["dur_s"], "main": r["id"] in mset}
-             for r in rows}
+    tmeta = {}
+    for r in rows:
+        cats = set(refs[r["id"]].get("categories") or ())
+        for st in (base_st, cand_st):
+            cats |= set((st.get(r["id"]) or {}).get("cat") or ())
+        tmeta[r["id"]] = {"lang": refs[r["id"]]["lang"], "dur_s": refs[r["id"]]["dur_s"], "main": r["id"] in mset,
+                          "categories": sorted(cats)}
     res = g["resamples"]
+    segmented = any(st.get("cat") is not None for st in (*base_st.values(), *cand_st.values()))
 
     def measure(m):
         metric, scope = G.parse_measure(m, list(set_ids))
-        return metric, G.compare(metric, base_st, cand_st, G.in_scope(scope, tmeta, set_ids), res)
+        return metric, G.compare(metric, base_st, cand_st, G.in_scope(scope, tmeta, set_ids), res, scope)
+
+    def sensitivity(scope, charged):
+        ids = G.in_scope(scope, tmeta, set_ids)
+        backed = G.compare("backed", base_st, cand_st, ids, res)
+        aud = G.compare("audit", base_st, cand_st, [i for i in ids if i in audit], res) if audit else None
+        verdict, why = G.sensitivity(backed, aud)
+        both = [i for i in ids if i in base_st and i in cand_st]
+        meas = [i for i in both if base_st[i]["measured"]]
+        ref_n = sum(base_st[i]["ref"] for i in meas)
+        return {"verdict": verdict, "why": why, "charged": {k: charged[k] for k in ("base", "cand", "delta", "ci")},
+                "backed": backed, "audit": aud, "measured": len(meas),
+                "unconfirmed": sum(base_st[i]["unconf"] for i in meas) / ref_n if ref_n else None,
+                "ref_gap": {"base": sum(base_st[i]["refgap"] for i in meas),
+                            "cand": sum(cand_st[i]["refgap"] for i in meas)}}
 
     items = []
     for it in gate["items"]:
         metric, scope = G.parse_measure(it["measure"], [s["name"] for s in gate["sets"]])
-        if dev and scope not in ("all", *G.LANGS, *G.LENGTHS):
+        if dev and scope not in ("all", *G.LANGS, *G.LENGTHS, *G.CATEGORIES):
             continue  # a public set is not part of an A/B on dev
         _, c = measure(it["measure"])
-        items.append({**it, **c, "metric": metric, "rule_text": G.rule_text(it), "ok": G.rule_ok(it, c["base"],
-                                                                                                  c["cand"])})
+        item = {**it, **c, "metric": metric, "rule_text": G.rule_text(it), "ok": G.rule_ok(it, c["base"], c["cand"]),
+                "sensitivity": None, "note": None}
+        if scope in G.CATEGORIES and not segmented:
+            item["note"] = f"engine {g['engine']} keeps no per-segment text"
+        if g["tie"] == "on" and metric in G.TIE_METRICS and scope not in G.CATEGORIES:
+            item["sensitivity"] = sensitivity(scope, c)
+            item["ok"] = G.verdict_ok(it, item["sensitivity"]["verdict"], c, item["sensitivity"]["backed"])
+        items.append(item)
     verdict = "fail" if any(i["ok"] is False for i in items) else "pass" if all(i["ok"] for i in items) \
         else "unmeasured"
     summary = {"run": rid, "at": _now(), "host": socket.gethostname(), "dev": dev, "engine": g["engine"],
@@ -203,7 +268,8 @@ def verify(cfg, rid, cand, sets=None, files=None, dev=False, yes=False, workers=
                "post": "loop" if loop_post else "engine", "same_decode": same,
                "takes": len(want), "scored": len(set(base_st) & set(cand_st)), "missing": missing,
                "failed": {"base": fail_b, "candidate": fail_c}, "warnings": warnings, "items": items,
-               "gate": verdict, "extras": extras(base_st, cand_st, tmeta, set_ids, res)}
+               "gate": verdict, "tie": g["tie"], "audit": snap.get("audit"),
+               "extras": extras(base_st, cand_st, tmeta, set_ids, res)}
 
     ran = {"at": summary["at"], "what": "verify dev" if dev else "verify held-out", "candidate": cand,
            "decoded": sb["decoded"] + (0 if same else sc["decoded"]), "hours_sent": round(sent, 4)}
@@ -241,7 +307,12 @@ def verify(cfg, rid, cand, sets=None, files=None, dev=False, yes=False, workers=
         reasons.append(f"decode failed on {len(fail_b)} base and {len(fail_c)} candidate take(s) (a rerun resumes "
                        f"them)")
     if any(i["ok"] is None for i in items):
-        reasons.append("gate item(s) not measured: " + ", ".join(i["name"] for i in items if i["ok"] is None))
+        reasons.append("gate item(s) not measured: " + ", ".join(
+            i["name"] + (f" ({i['note']})" if i["note"] else "") for i in items if i["ok"] is None))
+    unsure = [i for i in items if i["sensitivity"] and i["sensitivity"]["verdict"] == "unmeasured"]
+    if unsure:
+        reasons.append(f"sensitivity verdict unmeasured on {', '.join(i['name'] for i in unsure)}: "
+                       f"{unsure[0]['sensitivity']['why']} (or set tie = \"off\" in gate.toml)")
     unexplained = [p["key"] for p in pred_rows if p["held"] != "held" and not p["why"]]
     if unexplained:
         reasons.append(f"{len(unexplained)} missed prediction(s) without a why in why.toml: {', '.join(unexplained)}")
@@ -271,9 +342,11 @@ def extras(base, cand, tmeta, set_ids, res):
     """The measures no item gates, over the gate's own takes: per language, per length, terms, punctuation and
     fillers, latency; and per public set."""
     def cmp(metric, scope):
-        return G.compare(metric, base, cand, G.in_scope(scope, tmeta, set_ids), res)
+        return G.compare(metric, base, cand, G.in_scope(scope, tmeta, set_ids), res, scope)
     out = {"lang": {s: {m: cmp(m, s) for m in ("rate", "verbatim")} for s in ("all", *G.LANGS)},
            "length": {s: {m: cmp(m, s) for m in ("rate", "content_deletions")} for s in G.LENGTHS},
+           "category": {s: {m: cmp(m, s) for m in G.CATEGORY_METRICS} for s in G.CATEGORIES},
+           "events": cmp("decode_events", "all"),
            "terms": {m: cmp(m, "all") for m in ("terms", "names")},
            "punct": cmp("punct", "all"),
            "latency": {m: cmp(m, "all") for m in ("latency_p50", "latency_p90")},
@@ -281,6 +354,10 @@ def extras(base, cand, tmeta, set_ids, res):
     ids = [i for i in G.in_scope("all", tmeta, set_ids) if i in base and i in cand]
     out["fillers"] = {side: {k: sum(st[i][k] for i in ids) for k in ("fill_del", "fill_ins", "fill_ref")}
                       for side, st in (("base", base), ("candidate", cand))}
+    out["erhua"] = {side: {k: sum(st[i][k] for i in ids) for k in ("erhua_del", "erhua_ins", "erhua_ref", "case")}
+                    for side, st in (("base", base), ("candidate", cand))}
+    out["event_runs"] = {side: {i: st[i]["event_runs"] for i in ids if st[i]["event_runs"]}
+                         for side, st in (("base", base), ("candidate", cand))}
     per = {}
     for side, st in (("base", base), ("candidate", cand)):
         for i in ids:
@@ -336,13 +413,19 @@ def render(s, snap, g):
             if s["failed"][side]:
                 out.append(f"- decode failed ({side}): {', '.join(s['failed'][side])}")
         out.append("")
-    out += ["## Gate", "", "| # | item | measure | base | candidate | Δ | 95 % CI | rule | result |",
-            "|---|---|---|---|---|---|---|---|---|"]
+    out += [f"## Gate (`{g['mode']}`)", "", f"| # | item | measure | base ({g['mode']}) | candidate ({g['mode']}) | Δ "
+            "| 95 % CI | rule | result |", "|---|---|---|---|---|---|---|---|---|"]
     for n, i in enumerate(s["items"], 1):
         res = "not measured" if i["ok"] is None else "pass" if i["ok"] else "**fail**"
+        if i.get("sensitivity"):
+            v = i["sensitivity"]["verdict"]
+            res += f" ({'**' + v + '**' if v == 'worse' else v})"
         out.append(f"| {n} | {i['name']} | `{i['measure']}` | {_val(i['metric'], i, 'base')} | "
                    f"{_val(i['metric'], i, 'cand')} | {G.fmt(i['metric'], i['delta'], True)} | {_ci(i['metric'], i)} "
                    f"| {i['rule_text']} | {res} |")
+    sens = [(n, i) for n, i in enumerate(s["items"], 1) if i.get("sensitivity")]
+    if sens:
+        out += render_sensitivity(sens, s.get("audit"), g["mode"])
     if not s["dev"]:
         out += ["", "## Predictions against measurements", "",
                 "`measured` is the candidate's value, or its change against the base for a `delta` prediction. "
@@ -357,7 +440,7 @@ def render(s, snap, g):
         if s["whys_unused"]:
             out += ["", f"why.toml keys that name no prediction: {', '.join(s['whys_unused'])}."]
     x = s["extras"]
-    out += ["", "## Not gated", "", "Per language (rate, verbatim in brackets; Δ with its 95 % CI):", "",
+    out += ["", "## Not gated", "", f"Per language (rate in `{g['mode']}`, verbatim in brackets; Δ with its 95 % CI):", "",
             "| scope | takes | base | candidate | Δ | 95 % CI |", "|---|---|---|---|---|---|"]
     for sc, m in x["lang"].items():
         r, v = m["rate"], m["verbatim"]
@@ -365,7 +448,7 @@ def render(s, snap, g):
             out.append(f"| {sc} | {r['takes']} | {G.fmt('rate', r['base'])} [{G.fmt('rate', v['base'])}] | "
                        f"{G.fmt('rate', r['cand'])} [{G.fmt('rate', v['cand'])}] | {G.fmt('rate', r['delta'], True)} "
                        f"| {_ci('rate', r)} |")
-    out += ["", "Per take length (seconds; content deletions base → candidate):", "",
+    out += ["", f"Per take length (seconds; `{g['mode']}`; content deletions base → candidate):", "",
             "| length | takes | base | candidate | Δ | content deletions |", "|---|---|---|---|---|---|"]
     for sc, m in x["length"].items():
         r, d = m["rate"], m["content_deletions"]
@@ -373,6 +456,27 @@ def render(s, snap, g):
             out.append(f"| {sc} | {r['takes']} | {G.fmt('rate', r['base'])} | {G.fmt('rate', r['cand'])} | "
                        f"{G.fmt('rate', r['delta'], True)} | {G.fmt('content_deletions', d['base'])} → "
                        f"{G.fmt('content_deletions', d['cand'])} |")
+    cats = [(sc, m) for sc, m in (x.get("category") or {}).items() if m["rate"]["takes"]]
+    if cats:
+        out += ["", f"Per segment category (`{g['mode']}`; each error in the segment that holds it, an error within "
+                f"{S.EDGE} tokens of a chunk boundary in the boundary's category; decision 17):", "",
+                "| category | takes | base | candidate | Δ | content deletions | decode events |",
+                "|---|---|---|---|---|---|---|"]
+        for sc, m in cats:
+            r, d, e = m["rate"], m["content_deletions"], m["decode_events"]
+            out.append(f"| {sc} | {r['takes']} | {G.fmt('rate', r['base'])} | {G.fmt('rate', r['cand'])} | "
+                       f"{G.fmt('rate', r['delta'], True)} | {G.fmt('content_deletions', d['base'])} → "
+                       f"{G.fmt('content_deletions', d['cand'])} | {G.fmt('decode_events', e['base'])} → "
+                       f"{G.fmt('decode_events', e['cand'])} |")
+    ev = x.get("events")
+    if ev and ev["takes"]:
+        out += ["", f"Decode events (runs of {S.EVENT_RUN}+ deleted reference tokens in a segment of "
+                f"{S.EVENT_SEGMENT}+, {S.EVENT_BACKED}+ backed when voted; decision 9): base {ev['base']}, candidate "
+                f"{ev['cand']}, Δ {G.fmt('decode_events', ev['delta'], True)} {_ci('decode_events', ev)}."]
+        for side in ("base", "candidate"):
+            for tid, runs in sorted((x.get("event_runs") or {}).get(side, {}).items()):
+                out.append(f"- {side} {tid}: " + "; ".join(
+                    f"segment {r['segment']} ({r['category']}), {r['len']} tokens from {r['start']}" for r in runs))
     t, pu, f = x["terms"], x["punct"], x["fillers"]
     out += ["", "| measure | base | candidate | Δ |", "|---|---|---|---|"]
     for name, m, c in (("term hit rate", "terms", t["terms"]), ("names only", "names", t["names"]),
@@ -383,6 +487,12 @@ def render(s, snap, g):
     out.append(f"| fillers deleted / reference · inserted (verbatim) | {f['base']['fill_del']} / "
                f"{f['base']['fill_ref']} · {f['base']['fill_ins']} | {f['candidate']['fill_del']} / "
                f"{f['candidate']['fill_ref']} · {f['candidate']['fill_ins']} | |")
+    eh = x.get("erhua")
+    if eh:
+        out.append(f"| 儿 deleted / reference · inserted; case-only substitutions (verbatim) | {eh['base']['erhua_del']} / "
+                   f"{eh['base']['erhua_ref']} · {eh['base']['erhua_ins']}; {eh['base']['case']} | "
+                   f"{eh['candidate']['erhua_del']} / {eh['candidate']['erhua_ref']} · {eh['candidate']['erhua_ins']}; "
+                   f"{eh['candidate']['case']} | |")
     for name, c in x["sets"].items():
         out.append(f"| set {name}: rate ({c['takes']}) | {G.fmt('rate', c['base'])} | {G.fmt('rate', c['cand'])} | "
                    f"{G.fmt('rate', c['delta'], True)} |")
@@ -391,3 +501,33 @@ def render(s, snap, g):
         for term, v in sorted(x["per_term"].items(), key=lambda kv: -kv[1]["base"][1]):
             out.append(f"| {term} | {v['base'][0]}/{v['base'][1]} | {v['candidate'][0]}/{v['candidate'][1]} |")
     return "\n".join(out) + "\n"
+
+
+def render_sensitivity(sens, audit, mode):
+    """The reference-sensitivity table of the rate items (decision 7)."""
+    out = ["", f"## Reference sensitivity (`{mode}`)", "",
+           "Each rate item three ways: charged on every reference token (the item's own numbers); backed-only, over "
+           "the tokens 2 or more independent families heard (`ref-gap` insertions not charged); and on the audit "
+           "subset against the independent audit references. `worse` when the backed-only CI lies above zero; "
+           "`better` when it lies below zero and the audit subset agrees in sign; otherwise `tie`, which passes a "
+           "no-worse rule and fails a must-improve rule.", ""]
+    if audit:
+        ci = audit.get("ci") or [None, None]
+        pct = lambda v: "—" if v is None else f"{100 * v:.2f} %"
+        out += [f"Audit: round `{audit.get('round')}`, {audit.get('takes')} takes, evidence: {audit.get('evidence')}; "
+                f"lean: {audit.get('lean')}{' (partial)' if audit.get('partial') else ''}. The gate references sit "
+                f"{pct(audit.get('ref_error'))} [{pct(ci[0])}, {pct(ci[1])}] from the audit's: their quality, never a "
+                f"tie band.", ""]
+    else:
+        out += ["Audit: none sealed with this run.", ""]
+    out += ["| # | item | charged Δ [CI] | backed-only Δ [CI] (measured takes) | unconfirmed | ref-gap base · cand "
+            "| audit Δ (takes) | verdict |", "|---|---|---|---|---|---|---|---|"]
+    for n, i in sens:
+        x = i["sensitivity"]
+        b, a = x["backed"], x["audit"]
+        unc = "—" if x["unconfirmed"] is None else f"{100 * x['unconfirmed']:.1f} %"
+        aud = "—" if not a or a["delta"] is None else f"{G.fmt('rate', a['delta'], True)} ({a['takes']})"
+        out.append(f"| {n} | {i['name']} | {G.fmt('rate', i['delta'], True)} {_ci('rate', i)} | "
+                   f"{G.fmt('rate', b['delta'], True)} {_ci('rate', b)} ({x['measured']}) | {unc} | "
+                   f"{x['ref_gap']['base']} · {x['ref_gap']['cand']} | {aud} | {x['verdict']}: {x['why']} |")
+    return out

@@ -13,7 +13,8 @@ asrbench    mega-asr's `asrbench score` exactly (its internal/score): width fold
             change splits a word (RTX4090 = RTX 4090), fillers 嗯 呃 um uh uhm erm hmm mm mhm dropped, number
             words zero…ninety as digits, 他/她/它 → 他 and 的/地/得 → 的, a run of spelled letters is one word
             (c c c = ccc; a run of only a/i stays). tests/fixtures/asrbench-parity.tsv holds asrbench's own rows.
-folded      The LoRA gate's text (decision 21): asrbench plus the two folds the Python side adds. Disfluency
+folded      The LoRA gate's text (decision 21): traditional characters written simplified first (t2s below), then
+            asrbench plus the two folds the Python side adds. Disfluency
             folding drops the extra fillers 啊 哎 唉 诶 欸 额 哦 噢 ah oh er eh and collapses every immediate repeat
             of a 1–4 token n-gram to one copy (我们我们 = 我们). Numeral normalization writes numbers one way on both
             sides (二零一五 = 2015, 百分之十四 = 14% = 14, 三千五 = 3500, 零点零一 = 0.01, 3万 = 30000,
@@ -24,6 +25,11 @@ are the runtime and gate lineage. They differ on purpose: 的/地/得, number wo
 not the other, so compare numbers only within a mode.
 
 A reference's uncertainty marks `[?a|b]` score as their first alternative; the clip counts the marks.
+
+Side counts, never a gated measure, read the verbatim score: punctuation, fillers, erhua (儿) and case. A gated count
+(content deletions, decode events) runs on the gate's own mode alignment (`deletions(..., mode)`). With a label's
+backing votes (backing.py) a clip also carries the backed-only columns: errors on backed reference tokens over backed
+tokens, the unconfirmed share, and `ref-gap` insertions (a token 2 or more voting families also inserted there).
 """
 import bisect
 import random
@@ -31,6 +37,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from importlib import resources
 
 MODES = ("normalized", "verbatim", "asrbench", "folded")
 
@@ -328,6 +335,34 @@ def numerals(s):
     return _CN_RUN.sub(cn, _AR_UNIT.sub(ar, s))
 
 
+# --- traditional → simplified -----------------------------------------------------------------------------------------
+
+_T2S = []
+
+
+def t2s_fold():
+    """(name, function) of the traditional → simplified fold in use: `opencc` when it is importable, else the
+    built-in table mega_asr_loop/t2s.txt (OpenCC's TSCharacters, one character each)."""
+    if not _T2S:
+        try:
+            import opencc
+            _T2S.append(("opencc", opencc.OpenCC("t2s").convert))
+        except Exception:  # not installed, or a build without the t2s config: the built-in table
+            text = resources.files(__package__).joinpath("t2s.txt").read_text(encoding="utf-8")
+            table = {}
+            for line in text.splitlines():
+                if line and not line.startswith("#"):
+                    a, b = line.split("\t")
+                    table[ord(a)] = b
+            _T2S.append(("table", lambda s: s.translate(table)))
+    return _T2S[0]
+
+
+def t2s(text):
+    """Traditional characters written simplified, before any vote or `folded` alignment."""
+    return t2s_fold()[1](text or "")
+
+
 # --- tokens, alignment, one clip -----------------------------------------------------------------------------------
 
 def tokens(text, mode="normalized"):
@@ -337,7 +372,7 @@ def tokens(text, mode="normalized"):
     if mode == "asrbench":
         return [t[0] for t in _drop_fillers(_ab_tokenize(text))]
     if mode == "folded":
-        return _collapse([t[0] for t in _drop_fillers(_ab_tokenize(numerals(text)))])
+        return _collapse([t[0] for t in _drop_fillers(_ab_tokenize(numerals(t2s(text))))])
     raise ValueError(f"unknown scoring mode {mode!r}; one of {', '.join(MODES)}")
 
 
@@ -406,6 +441,11 @@ class Clip:
     lat_err: int = 0
     term_ref: int = 0           # named-term occurrences in the reference, and how many the hypothesis kept
     term_hit: int = 0
+    marks: str = None           # the reference tokens' backing (b/s/u) when the comparison is measured, else None
+    bref: int = 0               # backed reference tokens
+    berr: int = 0               # errors on backed tokens, plus insertions that are not ref-gap: the backed-only count
+    unconf: int = 0             # unconfirmed reference tokens (no voting family holds them)
+    refgap: int = 0             # insertions that 2 or more voting families also make there
 
     @property
     def errors(self):
@@ -427,6 +467,27 @@ class Clip:
                   and not (r is not None and is_filler(r)))
         return dele, ins, sum(1 for _, r, _h in self.ops if r is not None and is_filler(r))
 
+    def erhua(self):
+        """(deleted, inserted, reference) 儿: verbatim mode only; a convention, never a gated measure."""
+        return _one_token(self.ops, ERHUA)
+
+    def case(self):
+        """Substitutions that differ only in letter case: verbatim mode only."""
+        return sum(1 for k, r, h in self.ops if k == "S" and r.lower() == h.lower())
+
+    @property
+    def backed_rate(self):
+        return self.berr / self.bref if self.bref else 0.0
+
+
+ERHUA = "儿"
+
+
+def _one_token(ops, tok):
+    dele = sum(1 for k, r, h in ops if k in "SD" and r == tok and h != tok)
+    ins = sum(1 for k, r, h in ops if k in "SI" and h == tok and r != tok)
+    return dele, ins, sum(1 for _, r, _h in ops if r == tok)
+
 
 def _script(tok):
     """'han' for a CJK token, 'lat' for a letter or digit word, None for a mark."""
@@ -435,12 +496,30 @@ def _script(tok):
     return "lat" if (tok[0].isalnum() or len(tok) > 1) else None
 
 
-def score(ref, hyp, mode="normalized", terms=()):
-    """Score hypothesis text against reference text. terms are named terms (strings) whose hits are counted."""
+def score(ref, hyp, mode="normalized", terms=(), marks=None, gaps=None):
+    """Score hypothesis text against reference text. terms are named terms (strings) whose hits are counted. marks
+    (one b/s/u per reference token, backing_mask's) and gaps (ref_gaps') add the backed-only columns; marks that do
+    not line up with the reference's tokens in this mode raise ValueError."""
     r, h = tokens(best_guess(ref), mode), tokens(hyp, mode)
     ops = align(r, h)
     kinds = Counter(k for k, _, _ in ops)
     c = Clip(mode, len(r), kinds["S"], kinds["D"], kinds["I"], ops, guesses=len(uncertain_spans(ref)))
+    if marks is not None:
+        if len(marks) != len(r):
+            raise ValueError(f"{len(marks)} backing marks for {len(r)} {mode} reference tokens")
+        c.marks = marks
+        c.bref, c.unconf = marks.count(BACKED), marks.count(UNCONFIRMED)
+        i = 0
+        for k, _rt, ht in ops:
+            if k == "I":
+                if (gaps or {}).get(i, {}).get(ht, 0) >= 2:
+                    c.refgap += 1
+                else:
+                    c.berr += 1
+                continue
+            if k != "=" and marks[i] == BACKED:
+                c.berr += 1
+            i += 1
     for t in r:
         s = _script(t)
         if s:
@@ -466,20 +545,128 @@ def side_counts(ops, pred):
     return err, sum(1 for _, r, _h in ops if r is not None and pred(r))
 
 
-def deletions(ref, hyp):
-    """The deleted reference tokens of the asrbench alignment, by kind: `filler` (an extra filler), `repeat` (inside
-    an immediate 1–4-gram repeat of the reference) and `content` (anything else). Content deletions are the
-    LoRA gate's deletion count."""
-    rw, hw = tokens(best_guess(ref), "asrbench"), tokens(hyp, "asrbench")
+def deletion_kind(tok, in_repeat):
+    return "filler" if tok in EXTRA_FILLERS else "repeat" if in_repeat else "content"
+
+
+def deletions(ref, hyp, mode="folded"):
+    """The deleted reference tokens of the alignment in `mode` (the gate's: decision 8), by kind: `filler` (an extra
+    filler), `repeat` (inside an immediate 1–4-gram repeat of the reference) and `content` (anything else). Content
+    deletions are the gate's deletion count. In `folded` mode fillers and repeats are folded before the alignment,
+    and 一二三 against 123 is no deletion at all; `asrbench` mode keeps them, for parity with `megameet score`."""
+    rw, hw = tokens(best_guess(ref), mode), tokens(hyp, mode)
     mask = _repeat_mask(rw)
     out = Counter(filler=0, repeat=0, content=0)
     i = 0
     for k, r, _h in align(rw, hw):
         if k == "D":
-            out["filler" if r in EXTRA_FILLERS else "repeat" if mask[i] else "content"] += 1
+            out[deletion_kind(r, mask[i])] += 1
         if k != "I":
             i += 1
     return out
+
+
+def ref_gaps(ref_tokens, family_texts, mode="folded"):
+    """{gap: {token: families}}: the tokens each family's outputs insert between reference tokens gap-1 and gap. A
+    family counts once however many outputs it has. family_texts should hold the comparison's voters only."""
+    out = {}
+    for texts in family_texts.values():
+        seen = set()
+        for t in texts:
+            i = 0
+            for k, _r, h in align(ref_tokens, tokens(t, mode)):
+                if k == "I":
+                    seen.add((i, h))
+                else:
+                    i += 1
+        for g, tok in seen:
+            out.setdefault(g, Counter())[tok] += 1
+    return out
+
+
+# --- per segment: categories and decode events (decisions 9 and 17) ---------------------------------------------------
+
+EDGE = 3                   # an error within this many tokens of a chunk boundary goes to the boundary's category
+EVENT_RUN = 8              # consecutive deleted reference tokens that make a decode event
+EVENT_SEGMENT = 20         # reference tokens the segment must hold
+EVENT_BACKED = 6           # of the run's tokens backed, when the comparison has votes
+
+
+def boundary_category(reason):
+    """The category of a chunk boundary from its cut reason: a forced cut (`max`) or a pause."""
+    return "chunk-forced" if reason == "max" else "chunk-pause"
+
+
+def by_segment(ref, parts, mode="folded", marks=None):
+    """One take's errors per segment (decision 17). parts is [(text, category, end_reason)] in order: the take's
+    per-segment hypothesis texts, each segment's category and the reason of its end edge. The reference is aligned to
+    the segments' tokens in order; a hypothesis token belongs to its segment, a deleted reference token to the
+    segment of the last hypothesis token before it (the first segment when none precedes). Errors within EDGE tokens
+    of a boundary between two chunks go to the boundary's category.
+
+    A decode event (decision 9) is a run of EVENT_RUN or more consecutive deleted reference tokens, placed whole in
+    the segment where it begins, when that segment holds EVENT_SEGMENT or more reference tokens and, with marks,
+    EVENT_BACKED or more of the run's tokens are backed. Returns {"cats": {category: {ref, err, cdel, events}},
+    "events": [{segment, category, start, len, backed}]}; segment is 1-based."""
+    r = tokens(best_guess(ref), mode)
+    if marks is not None and len(marks) != len(r):
+        marks = None
+    hyp, seg_of, bounds = [], [], []
+    for k, (text, _cat, end) in enumerate(parts):
+        t = tokens(text or "", mode)
+        hyp += t
+        seg_of += [k] * len(t)
+        if k < len(parts) - 1:
+            bounds.append((len(hyp), boundary_category(end)))
+    cats = [c or "whole" for _t, c, _e in parts]
+    rep = _repeat_mask(r)
+    out = {}
+
+    def cell(c):
+        return out.setdefault(c, {"ref": 0, "err": 0, "cdel": 0, "events": 0})
+
+    def edge(pos, gap):
+        for p, bc in bounds:
+            if (abs(pos - p) < EDGE) if gap else (p - EDGE <= pos < p + EDGE):
+                return bc
+        return None
+
+    i = j = 0
+    seg_ref = Counter()
+    dels = []                    # (ref index, segment) of each deletion, in order
+    for k, rt, ht in align(r, hyp):
+        if k == "D":
+            sg = seg_of[j - 1] if j else 0
+            where = edge(j, True) or cats[sg]
+            cell(cats[sg])["ref"] += 1
+            seg_ref[sg] += 1
+            cell(where)["err"] += 1
+            if deletion_kind(rt, rep[i]) == "content":
+                cell(where)["cdel"] += 1
+            dels.append((i, sg))
+            i += 1
+            continue
+        sg = seg_of[j]
+        if k != "I":
+            cell(cats[sg])["ref"] += 1
+            seg_ref[sg] += 1
+        if k != "=":
+            cell(edge(j, False) or cats[sg])["err"] += 1
+        if k != "I":
+            i += 1
+        j += 1
+    events, n = [], 0
+    while n < len(dels):
+        m = n
+        while m + 1 < len(dels) and dels[m + 1][0] == dels[m][0] + 1:
+            m += 1
+        start, sg, length = dels[n][0], dels[n][1], m - n + 1
+        backed = marks[start:start + length].count(BACKED) if marks is not None else None
+        if length >= EVENT_RUN and seg_ref[sg] >= EVENT_SEGMENT and (backed is None or backed >= EVENT_BACKED):
+            events.append({"segment": sg + 1, "category": cats[sg], "start": start, "len": length, "backed": backed})
+            cell(cats[sg])["events"] += 1
+        n = m + 1
+    return {"cats": out, "events": events}
 
 
 # --- backing: which independent families heard each reference token ------------------------------------------------
@@ -521,7 +708,9 @@ class Tally:
     def __init__(self):
         self.takes = self.ref = self.sub = self.dele = self.ins = self.exact = self.guessed = 0
         self.punct_err = self.punct_ref = self.fill_del = self.fill_ins = self.fill_ref = 0
+        self.er_del = self.er_ins = self.er_ref = self.case = 0
         self.term_ref = self.term_hit = 0
+        self.measured = self.mref = self.bref = self.berr = self.unconf = self.refgap = 0
         self.rates = []
 
     def add(self, c):
@@ -535,6 +724,13 @@ class Tally:
         self.term_ref += c.term_ref
         self.term_hit += c.term_hit
         self.rates.append(c.rate)
+        if c.marks is not None:
+            self.measured += 1
+            self.mref += c.ref
+            self.bref += c.bref
+            self.berr += c.berr
+            self.unconf += c.unconf
+            self.refgap += c.refgap
         if c.mode == "verbatim":
             pe, pr = c.punctuation()
             fd, fi, fr = c.fillers()
@@ -543,6 +739,11 @@ class Tally:
             self.fill_del += fd
             self.fill_ins += fi
             self.fill_ref += fr
+            ed, ei, er = c.erhua()
+            self.er_del += ed
+            self.er_ins += ei
+            self.er_ref += er
+            self.case += c.case()
 
     @property
     def errors(self):
@@ -556,12 +757,25 @@ class Tally:
     def macro(self):
         return sum(self.rates) / len(self.rates) if self.rates else 0.0
 
+    @property
+    def backed_rate(self):
+        """Errors on backed tokens (and insertions that are not ref-gap) over backed tokens, on measured takes."""
+        return self.berr / self.bref if self.bref else None
+
+    @property
+    def unconfirmed(self):
+        """The unconfirmed share of the measured takes' reference tokens."""
+        return self.unconf / self.mref if self.mref else None
+
     def as_dict(self):
         return {"takes": self.takes, "ref": self.ref, "errors": self.errors, "rate": self.rate, "macro": self.macro,
                 "S": self.sub, "D": self.dele, "I": self.ins, "exact": self.exact, "guessed": self.guessed,
                 "term_ref": self.term_ref, "term_hit": self.term_hit,
                 "punct_err": self.punct_err, "punct_ref": self.punct_ref,
-                "filler_del": self.fill_del, "filler_ins": self.fill_ins, "filler_ref": self.fill_ref}
+                "filler_del": self.fill_del, "filler_ins": self.fill_ins, "filler_ref": self.fill_ref,
+                "erhua_del": self.er_del, "erhua_ins": self.er_ins, "erhua_ref": self.er_ref, "case": self.case,
+                "measured": self.measured, "backed_ref": self.bref, "backed_err": self.berr,
+                "backed_rate": self.backed_rate, "unconfirmed": self.unconfirmed, "ref_gap": self.refgap}
 
 
 def paired_bootstrap(ref, base_err, cand_err, resamples=10000, seed=1):
@@ -634,14 +848,17 @@ def group_of(row, by="lang"):
     return _tag(row.get("lang"))
 
 
-def score_store(rows, modes=("normalized", "verbatim"), min_tier="reviewed", terms=(), by="lang"):
+def score_store(rows, modes=("normalized", "verbatim"), min_tier="reviewed", terms=(), by="lang", backing=None):
     """Score every output of every take whose reference has a tier at or above min_tier.
 
     Returns (cells, clips, info): cells {(label, field, mode, split, group): Tally}, the group being the take's
     language (by="lang") or device class (by="class"), with split and group also rolled up as "all"; clips
     {(label, field, mode): {id: (split, group, ref tokens, errors)}} for paired comparisons; info counts what was
     scored and skipped. An engine that scored on two or more decode paths (megavoice's `recorded/whole` and
-    `recorded/chunked`) also gets its overall label, `engine kind/*`: the token-weighted sum of its paths."""
+    `recorded/chunked`) also gets its overall label, `engine kind/*`: the token-weighted sum of its paths.
+
+    backing, when given, is a function (row, output, mode) -> (marks, gaps) or None (backing.for_score): a clip it
+    measures carries the backed-only columns; one it cannot (fewer than 2 voters, votes in another mode) does not."""
     floor = TIERS.index(min_tier)
     cells, clips = {}, {}
     paths = {}
@@ -667,7 +884,11 @@ def score_store(rows, modes=("normalized", "verbatim"), min_tier="reviewed", ter
                 if o.get(fld) is None:
                     continue
                 for mode in modes:
-                    c = score(ref["text"], o[fld], mode, terms)
+                    bk = backing(row, o, mode) if backing and mode != "verbatim" else None
+                    try:
+                        c = score(ref["text"], o[fld], mode, terms, *(bk or (None, None)))
+                    except ValueError:        # votes of another label text or mode: not measured here
+                        c = score(ref["text"], o[fld], mode, terms)
                     for lb in (label, top) if top else (label,):
                         for sp in (split, "all"):
                             for lg in (lang, "all"):
@@ -724,8 +945,9 @@ def render(cells, clips, info, modes, min_tier, terms=(), resamples=10000, by="l
     for mode in modes:
         L += ["", f"## {mode}", ""]
         if mode == "verbatim":
-            L += ["| output | field | split | takes | rate | punctuation errors / marks | fillers deleted / ref · inserted |",
-                  "|---|---|---|---|---|---|---|"]
+            L += ["| output | field | split | takes | rate | punctuation errors / marks | fillers deleted / ref · inserted "
+                  "| 儿 deleted / ref · inserted | case-only |",
+                  "|---|---|---|---|---|---|---|---|---|"]
         else:
             L += ["| output | field | split | takes | ref tokens | rate | per-take mean | S / D / I | exact |"
                   + (" terms |" if terms else ""),
@@ -739,11 +961,24 @@ def render(cells, clips, info, modes, min_tier, terms=(), resamples=10000, by="l
                     if mode == "verbatim":
                         p = f"{t.punct_err} / {t.punct_ref}" + (f" = {100 * t.punct_err / t.punct_ref:.1f} %" if t.punct_ref else "")
                         L.append(f"| {lb} | {fld} | {sp} | {t.takes} | {_pct(t.rate)} | {p} | "
-                                 f"{t.fill_del} / {t.fill_ref} · {t.fill_ins} |")
+                                 f"{t.fill_del} / {t.fill_ref} · {t.fill_ins} | {t.er_del} / {t.er_ref} · {t.er_ins} "
+                                 f"| {t.case} |")
                     else:
                         tm = f" {t.term_hit}/{t.term_ref} |" if terms else ""
                         L.append(f"| {lb} | {fld} | {sp} | {t.takes} | {t.ref:,} | {_pct(t.rate)} | {_pct(t.macro)} | "
                                  f"{t.sub} / {t.dele} / {t.ins} | {t.exact} |{tm}")
+        backed = [(lb, fld, sp, t) for lb in labels for fld in FIELDS for sp in splits
+                  if (t := cells.get((lb, fld, mode, sp, "all"))) and t.measured]
+        if mode != "verbatim" and backed:
+            L += ["", f"Reference sensitivity, {mode}: the charged rate beside the backed-only rate (errors on tokens "
+                  "2 or more independent families heard, over those tokens; `ref-gap` insertions not charged) and the "
+                  "share of reference tokens no voting family heard, over the takes whose comparison has 2 or more "
+                  "voting families.", "",
+                  f"| output | field | split | measured takes | charged ({mode}) | backed-only ({mode}) | unconfirmed "
+                  "| ref-gap insertions |", "|---|---|---|---|---|---|---|---|"]
+            for lb, fld, sp, t in backed:
+                L.append(f"| {lb} | {fld} | {sp} | {t.measured} | {_pct(t.rate)} | {_pct(t.backed_rate or 0)} | "
+                         f"{_pct(t.unconfirmed or 0)} | {t.refgap} |")
         if mode != "verbatim" and langs:
             L += ["", f"{per}, `text`, {mode}: cells are rate (takes, reference tokens).", "",
                   "| output | split | " + " | ".join(langs) + " |", "|---|---|" + "---|" * len(langs)]

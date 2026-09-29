@@ -66,7 +66,7 @@ def test_numerals_and_folds():
 
 
 def test_content_deletions():
-    assert S.deletions("让让 designer 啊看一下", "designer 看") == {"filler": 1, "repeat": 2, "content": 2}
+    assert S.deletions("让让 designer 啊看一下", "designer 看", "asrbench") == {"filler": 1, "repeat": 2, "content": 2}
 
 
 def test_paired_bootstrap():
