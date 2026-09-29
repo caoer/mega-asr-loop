@@ -206,6 +206,13 @@ def test_megavoice_not_installed_is_unavailable(env):
         E.run(env, "fa")
 
 
+def test_an_older_megavoice_decodes_without_chunks(tmp_path, env, monkeypatch):
+    monkeypatch.setenv("FAKE_MEGAVOICE_OLD", "1")  # no `version`, so no replay -chunks
+    assert E.run(env, "fa")["decoded"] == 4
+    assert all(c["chunks"] is None for c in calls(tmp_path, cmd="replay"))
+    assert all(decoded(r, "fa")[0]["segments"] is None for r in store(env).values())
+
+
 def test_funasr_cli_decodes_the_runtimes_segments(tmp_path, env):
     live = tmp_path / "megavoice.toml"  # the runtime's constants: whole up to 2.5 s, chunks of at most 1 s
     live.write_text('[take]\nwhole_max = "2.5s"\nchunk_max = "1s"\n')

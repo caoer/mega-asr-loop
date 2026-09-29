@@ -7,7 +7,8 @@ text comes back as `-out/<name>.txt` and the stdout row, and the log line `sessi
 replay <name>` maps the replay's own take back to the row, for its `.raw.txt`. Vocabulary files are read from
 `$XDG_CONFIG_HOME/megavoice/`, so a decode runs with XDG_CONFIG_HOME at a copy of the variant's files. The live
 app is never touched: replay does not talk to the running agent. `-chunks` has replay write each take's chunks
-(`<name>/chunks.tsv`: sample offsets, both edge reasons, raw and final text), kept on the output as `segments`.
+(`<name>/chunks.tsv`: sample offsets, both edge reasons, raw and final text), kept on the output as `segments`; a
+megavoice without `megavoice version` has no `-chunks` either, and its outputs carry no segments.
 """
 import datetime
 import hashlib
@@ -140,6 +141,13 @@ class Megavoice(Engine):
                 raise EngineError(f"engine {self.name}: unreadable `megavoice config show`: {e}") from None
         return self._eff[key]
 
+    def has_chunks(self):
+        """Does this megavoice's replay take -chunks? (It came with `megavoice version`.)"""
+        if not hasattr(self, "_chunks_ok"):
+            p = subprocess.run([self.bin(), "version"], capture_output=True, text=True)
+            self._chunks_ok = p.returncode == 0 and "chunker\t" in p.stdout
+        return self._chunks_ok
+
     def llm(self, eff):
         f = eff.get("asr", {}).get("funasr", {})
         return f.get("llm") or os.path.join(f.get("root") or "", LLM_DEFAULT)
@@ -167,6 +175,7 @@ class Megavoice(Engine):
         xdg, _ = self.vocab_home(variant)
         argv = self.argv(variant, "replay")
         env = self.env(xdg)
+        chunks = self.has_chunks()
         names = {r["id"]: f"t{i:06d}" for i, r in enumerate(rows)}  # unique across processes
         parts = partition(rows, workers or self.ecfg.get("parallel") or 1)
         dirs = [Path(work) / f"p{k}" for k in range(len(parts))]
@@ -183,7 +192,7 @@ class Megavoice(Engine):
 
         def one(d, part):
             try:
-                self._replay(d, part, names, argv, env, whole_max, emit)
+                self._replay(d, part, names, argv, env, whole_max, emit, chunks)
             except Exception as e:  # noqa: BLE001 - the batch goes on; the rows get the error
                 errors.append(e)
             finally:
@@ -197,7 +206,7 @@ class Megavoice(Engine):
         if errors:
             raise errors[0]
 
-    def _replay(self, d, part, names, argv, env, whole_max, emit):
+    def _replay(self, d, part, names, argv, env, whole_max, emit, keep_chunks):
         data, out, inp, chunks = d / "data", d / "out", d / "in", d / "chunks"
         for x in (data, Path(str(data) + "-chunks"), out, inp, chunks):
             shutil.rmtree(x, ignore_errors=True)  # a killed run's leftovers: resume is by id, not replay's recovery
@@ -215,7 +224,8 @@ class Megavoice(Engine):
             return "whole" if ((r.get("audio") or {}).get("dur_s") or 0) <= whole_max else "chunked"
 
         with open(logp, "w") as log:
-            p = subprocess.Popen(argv + ["-data", str(data), "-out", str(out), "-chunks", str(chunks)]
+            p = subprocess.Popen(argv + ["-data", str(data), "-out", str(out)]
+                                 + (["-chunks", str(chunks)] if keep_chunks else [])
                                  + [str(inp / f"{a}.wav") for a in alias],
                                  stdout=subprocess.PIPE, stderr=log, text=True, env=env)
             for line in p.stdout:

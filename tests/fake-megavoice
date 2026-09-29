@@ -6,7 +6,7 @@ WAV...`.
 `replay` writes each WAV as a take in D (`<ts>.wav`, `.txt`, `.raw.txt`), logs megavoice's lines to stderr
 (`session: recording <ts>; target locked: replay <name>`), writes O/<name>.txt and prints megavoice's stdout rows.
 The text is `<engine>:<first 8 hex of the WAV's sha256>`, the raw text `raw <engine>:<...>`, so a test can tell
-which take got which answer. `version` prints `chunker<TAB>$FAKE_MEGAVOICE_CHUNKER` (default 1). With -chunks, a take
+which take got which answer. `version` (unknown with $FAKE_MEGAVOICE_OLD set, as before the chunker version) prints `chunker<TAB>$FAKE_MEGAVOICE_CHUNKER` (default 1). With -chunks, a take
 of take.whole_max or less is one chunk (edges whole, the take's text); a longer one is two halves (start|pause,
 pause|tail) with texts `<engine>:<...>:1` and `:2`, and the take's text is their join. $FAKE_MEGAVOICE_LOG, when set, gets one JSON line per call; $FAKE_MEGAVOICE_FAIL_AFTER=N
 makes replay exit 1 after N takes.
@@ -100,7 +100,7 @@ if cmd == "config" and rest == ["show"]:
     print("\n".join(toml(eff)))
     sys.exit(0)
 
-if cmd == "version":
+if cmd == "version" and not os.environ.get("FAKE_MEGAVOICE_OLD"):
     log(call)
     print(f"chunker\t{os.environ.get('FAKE_MEGAVOICE_CHUNKER') or '1'}\nrevision\tfake")
     sys.exit(0)
