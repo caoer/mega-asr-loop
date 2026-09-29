@@ -246,6 +246,41 @@ def test_megavoice_cancelled_then_resent_is_exported(events_store):
     assert not report.has_text(held)
 
 
+def test_megavoice_inventory_does_not_count_a_resent_take_cancelled(events_store):
+    rows, _ = event_rows(events_store)
+    md = report.inventory_md(rows.values())
+    head = next(x for x in md.splitlines() if x.startswith("| Source |")).split(" | ")
+    line = next(x for x in md.splitlines() if x.startswith("| megavoice |")).split(" | ")
+    # 092000 (held) and 104000 (logged cancel, no record); 093000 was cancelled and then resent
+    assert line[head.index("Cancelled")] == "2"
+
+
+def test_megavoice_resend_after_its_own_incomplete_delivery_is_resent(events_store):
+    d, _ = events_store
+    with open(d / "utterances" / f"{EV}102000.events.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"v":1,"at":"2020-05-04T10:21:30.000+08:00","ev":"deliver","n":1,"via":"hotkey",'
+                '"target":{"kind":"clipboard"},"ok":true,"chars":30,"submit":"none","source":"delivered"}\n')
+    rows, _ = event_rows(events_store)
+    r = rows["102000"]
+    assert r["context"]["outcome"] == outcome("auto", True, None, 1)
+    assert r["flags"] == ["resent"]
+
+
+def test_megavoice_log_target_line_wins_over_the_record_start_target(events_store):
+    d, _ = events_store
+    log = d / "megavoice.log"
+    rec = "2020/05/04 09:10:00.000100 session: recording 20200504-091000 from Desk Mic\n"
+    locked = ('2020/05/04 09:10:00.150000 session: 20200504-091000: target locked: '
+              'Notes (com.example.notes) "Shopping list", 150 ms after the tap\n')
+    text = log.read_text(encoding="utf-8")
+    assert text.count(rec) == 1
+    log.write_text(text.replace(rec, rec + locked), encoding="utf-8")
+    rows, _ = event_rows(events_store)
+    # the record's start line names the window "Groceries"; the log's two-line form names what megavoice locked
+    assert rows["091000"]["context"]["events"][0]["target"]["title"] == "Groceries"
+    assert rows["091000"]["context"]["target"] == 'Notes (com.example.notes) "Shopping list"'
+
+
 def test_megavoice_rerun_after_a_resend_replaces_the_outcome_whole(events_store):
     d, cfg = events_store
     S.ingest(cfg, workers=1)
