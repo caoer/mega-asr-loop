@@ -6,7 +6,7 @@
 # host and passes the scan in exact mode, where it is public. If the image lives
 # under another owner than the repository, replace ${CI_REPO_OWNER} too.
 #
-# Secrets (README, "Adopt"), both limited to REGISTRY/OWNER/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f:
+# Secrets (README, "Adopt"), both limited to REGISTRY/OWNER/pubmirror@sha256:e4512227fabe37c13c07d11304f63f792b54aa551202129fbaf74503aa3d388d:
 #   pubmirror_denylist     the denylist text; events push, manual
 #   pubmirror_deploy_key   the public repository's deploy key; event manual
 #
@@ -33,7 +33,7 @@ clone:
 
 steps:
   - name: check
-    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:e4512227fabe37c13c07d11304f63f792b54aa551202129fbaf74503aa3d388d
     settings:
       mode: check
       denylist:
@@ -42,7 +42,7 @@ steps:
   # A manual run with the variable PUBMIRROR_APPROVE=X:H:D, X, H and D as
   # `pubmirror stage --commit X` printed them.
   - name: publish
-    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:198259d9dc8e95d162dfe1c006cc7313b410ed8b0a41d3f8dc1241fe4638904f
+    image: ${CI_FORGE_URL#*://}/${CI_REPO_OWNER}/pubmirror@sha256:e4512227fabe37c13c07d11304f63f792b54aa551202129fbaf74503aa3d388d
     depends_on: [check]
     when:
       - event: manual
