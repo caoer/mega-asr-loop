@@ -29,7 +29,9 @@ Under `store.data` (default `~/.local/share/megavoice/utterances`), one set of f
   bundle_id, title}`, `engine`, `model`, `build`, `prev {id, gap_s}`), `mic_live`, `no_signal`, `backup_on`
   (`after_s`), `backup_off` (`after_s`, `why`), `doubao_filter`
   (`after_s`, absent at 0, `source`: from there Doubao heard the phone's take through this noise filter, or as
-  recorded again at `off`; the WAV is always as recorded), `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown,
+  recorded again at `off`, the filter having run on the samples before it alone and been flushed there; the WAV is
+  always as recorded, and a `text` whose `engine` is not `doubao` was recognised from it),
+  `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown,
   `why`, `via` menu/ctl, `dur_s`), `send_on`, `text` (`engine`, `raw_chars`, `chars`, `failed_chunks`, `latency_ms`,
   `stream_err`, `sha256`, `audio`), `hold` (`why` cancelled/deliver_failed/asr_failed/interrupted/delivery_cut/empty),
   `deliver` (`n`, `via` auto/hotkey/page/cli, `caller`, `target`, `ok`, `err`, `chars`, `submit`, `source`, `text`),

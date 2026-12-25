@@ -1,4 +1,5 @@
 {"v":1,"at":"2020-05-04T10:10:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T10:10:00.000+08:00","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo"}
+{"v":1,"at":"2020-05-04T10:10:00.250+08:00","ev":"doubao_filter","source":"wc6-v1"}
 {"v":1,"at":"2020-05-04T10:10:00.400+08:00","ev":"mic_live","after_s":0.2}
 {"v":1,"at":"2020-05-04T10:10:40.000+08:00","ev":"recover"}
 {"v":1,"at":"2020-05-04T10:10:40.050+08:00","ev":"hold","why":"interrupted"}
