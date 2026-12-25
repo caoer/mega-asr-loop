@@ -1,6 +1,8 @@
-{"v":1,"at":"2020-05-04T10:10:00.200+08:00","ev":"start","trigger":"tap","tap_at":"2020-05-04T10:10:00.000+08:00","target":{"kind":"herdr","pane":"p-3","workspace":"demo","app":"Terminal","pid":4242,"bundle_id":"com.example.terminal","title":"demo"},"engine":"funasr","model":"qwen3-0.6b-q8_0.gguf","build":"0.9.0-demo"}
+{"v":1,"at":"2020-05-04T10:10:00.200+08:00","ev":"start","trigger":"keyboard","tap_at":"2020-05-04T10:10:00.000+08:00","target":{"kind":"app","app":"MegaVoice"},"engine":"doubao","model":"volc.seedasr.sauc.duration","build":"1.2 (202005040200)"}
 {"v":1,"at":"2020-05-04T10:10:00.250+08:00","ev":"doubao_filter","source":"wc6-v1"}
 {"v":1,"at":"2020-05-04T10:10:00.400+08:00","ev":"mic_live","after_s":0.2}
+{"v":1,"at":"2020-05-04T10:10:03.400+08:00","ev":"input_changed","source":"iPhone Microphone"}
+{"v":1,"at":"2020-05-04T10:10:03.450+08:00","ev":"doubao_filter","after_s":3.2,"source":"off"}
 {"v":1,"at":"2020-05-04T10:10:40.000+08:00","ev":"recover"}
 {"v":1,"at":"2020-05-04T10:10:40.050+08:00","ev":"hold","why":"interrupted"}
 {"v":1,"at":"2020-05-04T10:10:41.500+08:00","ev":"text","engine":"funasr","raw_chars":40,"chars":40,"latency_ms":480,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio":"main"}

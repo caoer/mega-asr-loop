@@ -124,7 +124,7 @@ provenance = "fabricated megavoice take record: invented targets, dates in 2020,
 
 [[fixture]]
 path = "tests/fixtures/store-megavoice/events/utterances/20200504-101000.events.jsonl"
-sha256 = "fd746173183e1b0b36043dbc2e4a8eed4902def82e334aa9dd56d8910887f03d"
+sha256 = "31a874e8dd00ebae27cff01b70b3a099a3f9b5354fe3c26f23940d1e547df60b"
 provenance = "fabricated megavoice take record: invented targets, dates in 2020, sentences written for the test"
 
 [[fixture]]

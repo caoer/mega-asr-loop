@@ -30,7 +30,11 @@ Under `store.data` (default `~/.local/share/megavoice/utterances`), one set of f
   (`after_s`), `backup_off` (`after_s`, `why`), `doubao_filter`
   (`after_s`, absent at 0, `source`: from there Doubao heard the phone's take through this noise filter, or as
   recorded again at `off`, the filter having run on the samples before it alone and been flushed there; the WAV is
-  always as recorded, and a `text` whose `engine` is not `doubao` was recognised from it),
+  always as recorded; recognised from it, unfiltered, are a `text` whose `engine` is not `doubao`, every
+  `retranscribe`, and a `doubao` `text` after a `recover` without `kind` `saved`, unless that text has `stream_err`
+  or `failed_chunks`: then it is what the stream gave live, with `failed_chunks` at times followed by words the
+  device recognised from the WAV),
+  `input_changed` (`source`: the microphone the phone's take goes on with),
   `stop` (`kind` tap/enter/cancel/auto/stream_end/write_error/shutdown,
   `why`, `via` menu/ctl, `dur_s`), `send_on`, `text` (`engine`, `raw_chars`, `chars`, `failed_chunks`, `latency_ms`,
   `stream_err`, `sha256`, `audio`), `hold` (`why` cancelled/deliver_failed/asr_failed/interrupted/delivery_cut/empty),

@@ -207,7 +207,7 @@ def test_megavoice_record_every_event_kind_lands_in_context_events(events_store)
             assert r["source"]["files"]["events"] == str(u / f"{EV}{t}.events.jsonl")
     kinds = {e["ev"] for r in rows.values() for e in r["context"].get("events", [])}
     assert kinds == {"start", "mic_live", "no_signal", "backup_on", "stop", "send_on", "text", "hold", "deliver",
-                     "recover", "retranscribe", "seen", "doubao_filter"}
+                     "recover", "retranscribe", "seen", "doubao_filter", "input_changed"}
     got = {t: (r["context"].get("outcome"), r["flags"]) for t, r in rows.items()}
     assert got == {
         "090000": (outcome("tap", True, None), []),  # sent
